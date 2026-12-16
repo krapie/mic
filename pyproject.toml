@@ -2,6 +2,10 @@
 name = "mic"
 version = "0.1.0"
 description = "Always-on local voice dictation for Claude Code: VAD, Whisper STT, keyword-driven submit."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "The mic Authors" }]
 requires-python = ">=3.12"
 dependencies = [
     "mlx-whisper>=0.4.3",
@@ -12,7 +16,14 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest>=9.2.0"]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.7",
+]
+
+[project.urls]
+Repository = "https://github.com/krapie/mic"
+Issues = "https://github.com/krapie/mic/issues"
 
 [project.scripts]
 mic = "mic.cli:main"
@@ -27,3 +38,10 @@ packages = ["src/mic"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+# Correctness and import order only, no style rules.
+select = ["E4", "E7", "E9", "F", "I", "B"]

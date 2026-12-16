@@ -17,8 +17,8 @@ jobs:
       run:
         working-directory: vscode
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - name: Check the tag matches the extension version
@@ -31,4 +31,4 @@ jobs:
         # A re-run after a failed publish finds the release already there.
         run: gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" mic-voice-*.vsix --verify-tag --generate-notes
       - name: Publish to the VS Code Marketplace
-        run: npx --yes @vscode/vsce publish --oidc --skip-duplicate --packagePath mic-voice-*.vsix
+        run: npx --yes @vscode/vsce@4.1.1 publish --oidc --skip-duplicate --packagePath mic-voice-*.vsix

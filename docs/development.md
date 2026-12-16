@@ -3,6 +3,7 @@
 ```bash
 uv run mic run-file speech.wav                  # full pipeline on a file
 uv run mic simulate "Hey Claude, hello send"    # keyword machine only
+uv run ruff check .                             # lint
 uv run pytest                                   # daemon tests
 (cd vscode && npm test)                         # extension tests
 ```
@@ -26,3 +27,9 @@ git tag v0.5.1 && git push origin v0.5.1
 `.github/workflows/release.yml` tests and packages the extension and attaches the `.vsix` to a GitHub
 Release, then publishes it to the VS Code Marketplace under the `krapie` publisher. It fails if the tag
 and the version differ. The Marketplace listing is public and shows `vscode/README.md`.
+
+## Branch protection
+
+Apply to `main` once the repository is public. The maintainer keeps pushing to `main` directly:
+require the checks `lint and test daemon`, `test extension` and `cla-check` for pull requests, leave
+"include administrators" off, and block force pushes and branch deletion.

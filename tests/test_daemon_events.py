@@ -1,6 +1,5 @@
-import time
-import io
 import json
+import time
 
 from mic.config import Config
 from mic.daemon import EVENT_PREFIX, Daemon
