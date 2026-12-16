@@ -75,6 +75,7 @@ class Daemon:
         self._prev_end: float | None = None  # when the previous utterance stopped
         self._auto_sent_at: float | None = None
         self._pending = 0  # utterances queued or being transcribed
+        self._speaking = False
         self._lock = threading.Lock()  # guards dictation state, counters and the injector
         self._stop = threading.Event()
 
@@ -84,6 +85,14 @@ class Daemon:
             return
         with self._emit_lock:
             print(EVENT_PREFIX + json.dumps({"event": event, **data}, ensure_ascii=False), flush=True)
+
+    def _activity(self, phase: str) -> None:
+        """For the status bar: hearing, transcribing, heard (it was meant for us) or idle."""
+        if self._window_focused is False:
+            phase = "idle"
+        elif phase == "idle" and self._speaking:
+            return  # an earlier utterance finished while the next one is already being spoken
+        self.emit("activity", phase=phase)
 
     def _before_inject(self) -> None:
         """Events mode: refuse when the editor window is not focused, and let the controller
@@ -212,11 +221,13 @@ class Daemon:
             item = self._utterances.get()
             if item is None:
                 return
+            heard = False
             try:
-                self._process(*item)
+                heard = self._process(*item)
             finally:
                 with self._lock:
                     self._pending -= 1
+                self._activity("heard" if heard else "idle")
 
     def _learn(self, gap: float, cut_off: bool = False) -> None:
         if not self.tuner:
@@ -230,31 +241,35 @@ class Daemon:
             log(f"⏱  auto-send wait -> {wait:.2f}s ({n} pauses{', converged' if done else ''})")
             self.emit("tuned", auto_send_s=wait, samples=n, converged=done)
 
-    def _process(self, pcm: bytes, start: float | None = None, end: float | None = None) -> None:
+    def _process(self, pcm: bytes, start: float | None = None, end: float | None = None) -> bool:
+        """True if the utterance led to an action, i.e. it was meant for us."""
         if self.events and self._window_focused is False:
             self._prev_end = self._auto_sent_at = None
             return  # editor not focused: nothing could be typed anyway, so do not even transcribe
         audio = pcm16_to_float32(pcm)
         if rms(audio) < self.cfg.audio.min_rms:
-            return
+            return False
         t0 = time.time()
         try:
             text = self.transcriber.transcribe(audio)
         except Exception as e:  # keep the daemon alive on a bad utterance
             log(f"✗ transcription failed: {e}")
-            return
+            return False
         dt = time.time() - t0
         if self.tuner:
             self.tuner.stt_time(dt)
         if not text:
-            return
+            return False
         if self.dictation.soft_muted:  # keep what was said out of the log and the events
             with self._lock:
-                self._apply(self.dictation.feed(text, now=time.time()))
-            return
+                actions = self.dictation.feed(text, now=time.time())
+                self._apply(actions)
+            return bool(actions)
         shown = text if self.cfg.ui.log_transcripts else "(hidden)"
         log(f"👂 [{len(audio) / SAMPLE_RATE:.1f}s audio, {dt:.2f}s stt] {shown}")
         self.emit("heard", text=shown, stt_s=round(dt, 2))
+        if self.transcriber.unsure and self.cfg.ui.log_transcripts:
+            log("⚠  unsure: " + ", ".join(f"{w} ({p:.0%})" for w, p in self.transcriber.unsure))
         gap = None if start is None or self._prev_end is None else start - self._prev_end
         sent_at, self._auto_sent_at = self._auto_sent_at, None
         cut_off = (sent_at is not None and start is not None and start - sent_at <= RESUME_AFTER_SEND_S
@@ -270,6 +285,7 @@ class Daemon:
             if gap is not None and (continued or cut_off):
                 self._learn(gap, cut_off)
             self._apply(actions)
+        return bool(actions)
 
     def _auto_send_tick(self, in_speech: bool) -> None:
         """Submit pending text after a pause, but never while someone is speaking or transcribing."""
@@ -337,6 +353,7 @@ class Daemon:
                 if self.muted.is_set():
                     stream.stop()
                     seg.flush()
+                    self._speaking = False
                     vad.reset()
                     while self.muted.is_set() and not self._stop.is_set():
                         self._unmuted.wait(0.5)
@@ -351,12 +368,17 @@ class Daemon:
                     continue
                 was_speaking = seg.in_speech
                 utt = seg.feed(chunk, vad(chunk))
+                self._speaking = seg.in_speech
                 if seg.in_speech and not was_speaking:
                     speech_start = time.time()
+                    self._activity("hearing")
+                elif was_speaking and not seg.in_speech and not utt:
+                    self._activity("idle")  # too short to be speech
                 if utt:
                     with self._lock:
                         self._pending += 1
                     # The segmenter reports an utterance only after end_silence of quiet.
+                    self._activity("transcribing")
                     self._utterances.put((utt, speech_start, time.time() - a.end_silence_ms / 1000))
                 if raw.empty():
                     self._auto_send_tick(seg.in_speech)

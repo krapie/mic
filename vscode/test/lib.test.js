@@ -68,3 +68,17 @@ test('pickTab cycles Claude tabs across groups, skipping other editors', () => {
     { viewColumn: 1, index: 1 }
   );
 });
+
+test('statusFor shows what the daemon is hearing', () => {
+  const on = { running: true, ready: true };
+  assert.match(statusFor({ ...on, phase: 'hearing', pendingLeft: 2 }).text, /hearing/);
+  assert.match(statusFor({ ...on, phase: 'transcribing' }).text, /transcribing/);
+  assert.match(statusFor({ ...on, phase: 'heard' }).text, /heard/);
+  assert.match(statusFor({ ...on, phase: 'heard', pendingLeft: 2 }).text, /sending in 2s/);
+  assert.match(statusFor({ ...on, phase: 'hearing', muted: true }).text, /muted/);
+  assert.match(statusFor({ other: true, phase: 'hearing', running: true, ready: true }).text, /hearing/);
+});
+
+test('new session opens a new tab', () => {
+  assert.strictEqual(SESSION_COMMANDS.new_session, 'claude-vscode.editor.open');
+});

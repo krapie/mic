@@ -32,10 +32,12 @@ class SttConfig:
     # "auto" detects per utterance (good for mixed ko/en), or "ko" / "en".
     language: str = "auto"
     # Biases decoding toward your vocabulary. Keep it short.
-    initial_prompt: str = "Hey Claude, send, Claude Code, git, pytest, TypeScript, 리팩터링"
+    initial_prompt: str = "Hey Claude, send, Claude Code, VS Code, git, repo, README, docs 폴더, CI, pytest, TypeScript, 커밋, 푸시, 릴리스, 세션, 리팩터링"
     no_speech_threshold: float = 0.6
     min_avg_logprob: float = -1.0
     max_compression_ratio: float = 2.4
+    # Log words Whisper was less sure of than this (0 to 1). 0 turns it off.
+    mark_unsure_below: float = 0.5
 
 
 @dataclass

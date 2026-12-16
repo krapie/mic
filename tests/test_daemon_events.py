@@ -136,3 +136,26 @@ def test_learns_from_continuations_and_cut_offs_only():
     d._apply([Action("submit", "auto")])
     d._process(loud, time.time() + 1, time.time() + 2)  # a new request is not a cut-off
     assert len(d.tuner.gaps) == 2
+
+
+def test_activity_events_for_the_status_bar(capsys):
+    d = make(None)
+    said = iter(["just talking to someone", "Hey Claude, hello"])
+    d.transcriber.transcribe = lambda audio: next(said)
+    loud = b"\x00\x20" * 16000
+    assert d._process(loud) is False
+    assert d._process(loud) is True
+    capsys.readouterr()
+    d._speaking = True
+    d._activity("idle")  # must not hide speech that is still going on
+    d.handle_control("window 0")
+    d._activity("hearing")
+    assert [e["phase"] for e in events(capsys.readouterr().out) if e["event"] == "activity"] == ["idle"]
+
+
+def test_unsure_words_are_picked_from_word_probabilities():
+    from mic.stt import unsure_words
+
+    segments = [{"words": [{"word": " repo", "probability": 0.95}, {"word": " 덕스,", "probability": 0.31}]}, {}]
+    assert unsure_words(segments, 0.5) == [("덕스", 0.31)]
+    assert unsure_words(segments, 0) == []

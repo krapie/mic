@@ -11,6 +11,7 @@ const SHARED = process.env.MIC_STATE_DIR || path.join(os.homedir(), '.cache', 'm
 const FOCUS_FILE = path.join(SHARED, 'focus.json'); // which VS Code window has focus
 const RELAY_FILE = path.join(SHARED, 'relay.json'); // owner -> focused window: run a command
 const CONTROL_FILE = path.join(SHARED, 'control.json'); // other window -> owner: daemon command
+const ACTIVITY_FILE = path.join(SHARED, 'activity.json'); // owner -> others: what the daemon is doing
 
 const HOME = os.homedir();
 
@@ -100,6 +101,17 @@ function control(line) {
   else if (state.other) writeJson(CONTROL_FILE, { id: `${Date.now()}-${Math.random()}`, line });
 }
 
+const PHASE_MS = { hearing: 35000, transcribing: 30000, heard: 1500 }; // how long each may be shown
+let phaseTimer = null;
+let lastActivity = null;
+
+function setPhase(phase) {
+  clearTimeout(phaseTimer);
+  state.phase = PHASE_MS[phase] ? phase : null;
+  if (state.phase) phaseTimer = setTimeout(() => setPhase(null), PHASE_MS[state.phase]);
+  render();
+}
+
 function daemonAlive() {
   try {
     const pid = parseInt(fs.readFileSync(path.join(SHARED, 'daemon.pid'), 'utf8'), 10);
@@ -117,7 +129,14 @@ function sync() {
     lastRelay = relay.id;
     if (relay.target === SELF) runLocal(relay.command);
   }
-  if (!child) return;
+  if (!child) {
+    const activity = state.other && readJson(ACTIVITY_FILE);
+    if (activity && activity.id !== lastActivity) {
+      lastActivity = activity.id;
+      setPhase(activity.phase);
+    }
+    return;
+  }
   const focus = readJson(FOCUS_FILE);
   const any = focus && focus.window ? 1 : 0;
   if (state.ready && any !== lastFocusSent) {
@@ -185,6 +204,10 @@ function handleEvent(ev) {
       state.soft = !!ev.soft;
       if (state.muted) setPending(0);
       render();
+      break;
+    case 'activity':
+      setPhase(ev.phase);
+      writeJson(ACTIVITY_FILE, { id: `${Date.now()}-${Math.random()}`, phase: ev.phase });
       break;
     case 'inject':
       if (cfg().get('focusClaudeInput')) runInFocusedWindow('claude-vscode.focus');
@@ -257,6 +280,7 @@ function start() {
     child = null;
     state.running = false;
     state.ready = false;
+    setPhase(null);
     setPending(0);
     if (code === ALREADY_RUNNING) state.other = true;
     render();

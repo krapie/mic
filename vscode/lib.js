@@ -23,7 +23,7 @@ function splitLines(buffer, chunk) {
 
 /** Status bar text for a state: { running, ready, muted, soft, pendingLeft (seconds or null), error }. */
 function statusFor(s) {
-  if (s.other) {
+  if (s.other && !s.phase) {
     return {
       text: '$(mic) mic (shared)',
       tooltip: 'The daemon runs in another window; speech goes to whichever window is focused. Click to mute or unmute.',
@@ -39,6 +39,10 @@ function statusFor(s) {
       warn: true,
     };
   }
+  if (s.phase === 'hearing') return { text: '$(record) hearing', tooltip: 'Picking up speech.', warn: true };
+  if (s.phase === 'transcribing') {
+    return { text: '$(sync~spin) transcribing', tooltip: 'Turning speech into text.', warn: false };
+  }
   if (s.pendingLeft != null) {
     return {
       text: `$(clock) sending in ${Math.max(0, Math.ceil(s.pendingLeft))}s`,
@@ -46,6 +50,7 @@ function statusFor(s) {
       warn: true,
     };
   }
+  if (s.phase === 'heard') return { text: '$(check) heard', tooltip: 'Recognised.', warn: false };
   return { text: '$(mic) mic', tooltip: 'Listening for "Hey Claude". Click to mute.', warn: false };
 }
 
@@ -61,7 +66,7 @@ function clickAction(s) {
 const SESSION_COMMANDS = {
   next_session: 'mic.nextSession',
   previous_session: 'mic.previousSession',
-  new_session: 'claude-vscode.newConversation',
+  new_session: 'claude-vscode.editor.open', // Open in New Tab
 };
 
 /**

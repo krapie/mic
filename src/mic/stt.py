@@ -38,6 +38,17 @@ def segment_ok(seg: dict, cfg: SttConfig) -> bool:
     return True
 
 
+def unsure_words(segments: list[dict], below: float) -> list[tuple[str, float]]:
+    """(word, probability) for words Whisper itself doubted. It can also be wrong and confident."""
+    out = []
+    for seg in segments:
+        for w in seg.get("words") or []:
+            word = w.get("word", "").strip(" .,!?")
+            if word and w.get("probability", 1.0) < below:
+                out.append((word, float(w["probability"])))
+    return out
+
+
 def is_hallucination(text: str) -> bool:
     return _squash(text) in _HALLU_SQUASHED
 
@@ -45,12 +56,15 @@ def is_hallucination(text: str) -> bool:
 class Transcriber:
     def __init__(self, cfg: SttConfig):
         self.cfg = cfg
+        self.unsure: list[tuple[str, float]] = []  # doubtful words of the last transcription
 
     def warm_up(self) -> None:
         self.transcribe(np.zeros(16000, dtype=np.float32), force=True)
 
     def transcribe(self, audio: np.ndarray, force: bool = False) -> str:
         import mlx_whisper
+
+        self.unsure = []
 
         if not force and rms(audio) < 1e-4:
             return ""
@@ -64,11 +78,16 @@ class Transcriber:
             temperature=0.0,
             fp16=True,
             verbose=None,
+            word_timestamps=self.cfg.mark_unsure_below > 0,  # needed for per-word probability
         )
         segments = result.get("segments") or []
         if segments:
-            text = " ".join(s.get("text", "") for s in segments if segment_ok(s, self.cfg))
+            segments = [s for s in segments if segment_ok(s, self.cfg)]
+            text = " ".join(s.get("text", "") for s in segments)
         else:
             text = result.get("text", "")
         text = " ".join(text.split()).strip()
-        return "" if is_hallucination(text) else text
+        if is_hallucination(text):
+            return ""
+        self.unsure = unsure_words(segments, self.cfg.mark_unsure_below)
+        return text

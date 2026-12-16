@@ -16,8 +16,10 @@ model = "mlx-community/whisper-large-v3-turbo"
 # "auto" picks the language per utterance (best for mixed Korean/English).
 # Use "ko" or "en" if short utterances get the wrong language.
 language = "auto"
+# Log words recognised with less confidence than this (0 to 1) on a "⚠ unsure" line. 0 = off.
+mark_unsure_below = 0.5
 # Bias toward your vocabulary. Keep it short; long prompts can leak into the output.
-initial_prompt = "Hey Claude, send, Claude Code, git, pytest, TypeScript, 리팩터링"
+initial_prompt = "Hey Claude, send, Claude Code, VS Code, git, repo, README, docs 폴더, CI, pytest, TypeScript, 커밋, 푸시, 릴리스, 세션, 리팩터링"
 
 [keywords]
 wake_required = true   # false = always-on: every utterance is typed, no wake phrase needed
