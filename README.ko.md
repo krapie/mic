@@ -31,7 +31,8 @@ VS Code를 다시 불러온 뒤 Visual Studio Code에 마이크와 손쉬운 사
 | "Hey Claude, ..." | 이어지는 말을 입력하고, 잠시 멈추면 전송 |
 | "send" | 바로 전송 |
 | "Hey Claude, cancel" | 입력창 지우기 |
-| "Hey Claude, mic off" | 마이크 끄기 |
+| "Hey Claude, stop" / "멈춰" | Claude Code 응답 중단 (Esc) |
+| "Hey Claude, mic off" / "음소거" | 마이크 끄기 |
 | "Hey Claude, 이전 세션" / "다음 세션" | Claude Code 탭 전환 (VS Code) |
 | "Hey Claude, 새 세션" | 새 세션 열기 (VS Code) |
 | "Hey Claude, 다음 창" | VS Code 창 전환 |

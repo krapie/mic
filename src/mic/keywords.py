@@ -49,6 +49,7 @@ class Dictation:
         self._cancel = by_len(cfg.cancel)
         self._mute = by_len(cfg.mute)
         self._unmute = by_len(cfg.unmute)
+        self._stop = by_len(cfg.stop)
         self.soft_muted = False
         self.commands_enabled = False  # set when a controller (VS Code extension) can run them
         self._commands = [
@@ -118,7 +119,7 @@ class Dictation:
         if not pairs or self._strip_wake(pairs)[0]:
             return False
         toks = [n for _, n in pairs]
-        return not any(self._equals(toks, p) for p in (self._send, self._cancel, self._mute, self._unmute))
+        return not any(self._equals(toks, p) for p in (self._send, self._cancel, self._mute, self._unmute, self._stop))
 
     # -- main entry ------------------------------------------------------
     def feed(self, text: str, now: float = 0.0) -> list[Action]:
@@ -136,7 +137,7 @@ class Dictation:
         if self.soft_muted:
             # Ignore everything except "<wake> mic on". The wake phrase is always required here.
             matched, rest = self._strip_wake(pairs)
-            if matched and self._equals([n for _, n in rest], self._unmute):
+            if matched and self._is_command([n for _, n in rest], self._unmute):
                 self.soft_muted = False
                 return [Action("unmute")]
             return []
@@ -160,10 +161,14 @@ class Dictation:
         if not toks:
             return actions  # wake phrase alone
 
-        if self._equals(toks, self._mute):
+        if self._is_command(toks, self._mute):
             soft = self.cfg.mute_mode == "soft"
             self.soft_muted = soft
             actions.append(Action("mute", "soft" if soft else ""))
+            return actions
+        if self._is_command(toks, self._stop):
+            self.buffer_nonempty = False  # whatever is still unsent must not go out after a stop
+            actions.append(Action("interrupt"))
             return actions
         if self._equals(toks, self._cancel):
             self.buffer_nonempty = False

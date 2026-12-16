@@ -9,6 +9,9 @@ Runs the `mic` voice daemon from inside VS Code, so you do not need a Terminal w
 - Click the status bar item to mute or unmute. While text is waiting to be sent, a click discards it.
 - Focuses the Claude Code input (`claude-vscode.focus`) right before text is typed.
 - Refuses to type when the VS Code window is not focused.
+- **Esc force stops.** While mic is hearing, transcribing or counting down to a send, Esc discards it
+  and turns the microphone off. Otherwise Esc does what it always does. Rebind or remove
+  `mic.forceStop` in Keyboard Shortcuts.
 
 ## Voice commands for the editor
 
@@ -66,7 +69,7 @@ Or build it from a checkout:
 ```bash
 cd ~/Downloads/mic/vscode
 npm run package
-code --install-extension mic-voice-0.5.2.vsix
+code --install-extension mic-voice-0.6.0.vsix
 ```
 
 The extension only drives the daemon, so the mic repository has to be on the machine either way.

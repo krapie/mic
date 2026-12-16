@@ -203,3 +203,22 @@ def test_korean_editor_commands():
         assert run(d, "Hey Claude, " + said)[0][-1] == ("command", name), said
     d.reset()
     assert run(d, "Hey Claude, 이전 세션 내용 요약해 줘")[0][-1][0] == "type"
+
+
+def test_stop_interrupts_and_drops_pending_send():
+    for said in ("stop", "Stop it.", "interrupt", "멈춰", "멈춰 줘", "그만해"):
+        d = Dictation(KeywordConfig())
+        out = run(d, "Hey Claude, add a button", said)
+        assert out[1] == [("interrupt",)], said
+        assert d.tick(100.0) == []
+    d = Dictation(KeywordConfig())
+    assert run(d, "Hey Claude, stop the server after the tests")[0][-1][0] == "type"
+    d.reset()
+    assert run(d, "stop") == [[]]  # without the wake phrase it is just talk
+
+
+def test_korean_mute_phrases():
+    for said in ("음소거", "음소거 해줘", "마이크 꺼 줘", "마이크꺼"):
+        assert run(Dictation(KeywordConfig()), "Hey Claude, " + said)[0][-1][0] == "mute", said
+    d = Dictation(KeywordConfig(mute_mode="soft"))
+    assert run(d, "Hey Claude, 마이크 꺼", "Hey Claude, 마이크 켜줘")[1] == [("unmute",)]

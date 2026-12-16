@@ -26,8 +26,9 @@ wake_required = true   # false = always-on: every utterance is typed, no wake ph
 wake = ["hey claude", "hey cloud", "hey clod", "hay claude", "hey claud"]
 send = ["send", "send it"]   # end of utterance: press Enter
 cancel = ["cancel", "cancel that", "scratch that", "discard", "discard that", "never mind", "nevermind", "delete that"]  # whole utterance: clear input
-mute = ["mute", "mute mic", "mic off", "stop listening"]   # whole utterance: stop listening
-unmute = ["mic on", "unmute", "unmute mic", "start listening", "wake up"]  # soft mute only, after the wake phrase
+mute = ["mute", "mute mic", "mic off", "stop listening", "음소거", "마이크 꺼"]   # whole utterance: stop listening
+stop = ["stop", "stop it", "interrupt", "멈춰", "중지", "그만"]   # whole utterance: press Esc to interrupt Claude
+unmute = ["mic on", "unmute", "unmute mic", "start listening", "wake up", "마이크 켜"]  # soft mute only, after the wake phrase
 # VS Code extension only, whole utterance:
 next_session = ["next session", "다음 세션"]
 previous_session = ["previous session", "last session", "이전 세션"]

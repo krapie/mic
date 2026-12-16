@@ -2,7 +2,7 @@
   "name": "mic-voice",
   "displayName": "mic: voice dictation for Claude Code",
   "description": "Runs the mic voice daemon from VS Code: status bar, mute and cancel commands, and focus handling for the Claude Code input.",
-  "version": "0.5.2",
+  "version": "0.6.0",
   "publisher": "krapie",
   "license": "MIT",
   "engines": {
@@ -48,6 +48,10 @@
       {
         "command": "mic.sendNow",
         "title": "mic: Send the waiting text now"
+      },
+      {
+        "command": "mic.forceStop",
+        "title": "mic: Force stop (discard and turn the microphone off)"
       },
       {
         "command": "mic.showLog",
@@ -100,7 +104,14 @@
           "description": "Restart the daemon if it exits unexpectedly (at most 3 times a minute)."
         }
       }
-    }
+    },
+    "keybindings": [
+      {
+        "command": "mic.forceStop",
+        "key": "escape",
+        "when": "mic.busy"
+      }
+    ]
   },
   "repository": {
     "type": "git",

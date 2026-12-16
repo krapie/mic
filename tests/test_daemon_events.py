@@ -158,3 +158,28 @@ def test_unsure_words_are_picked_from_word_probabilities():
     segments = [{"words": [{"word": " repo", "probability": 0.95}, {"word": " 덕스,", "probability": 0.31}]}, {}]
     assert unsure_words(segments, 0.5) == [("덕스", 0.31)]
     assert unsure_words(segments, 0) == []
+
+
+def test_stop_presses_interrupt():
+    pressed = []
+
+    class Rec:
+        def interrupt(self):
+            pressed.append("esc")
+
+    d = make(None)
+    d.injector = Rec()
+    d._apply([Action("interrupt")])
+    assert pressed == ["esc"]
+
+
+def test_force_stop_mutes_and_drops_what_was_in_flight(capsys):
+    d = make(None)
+    d.transcriber.transcribe = lambda audio: "Hey Claude, hello"
+    d.dictation.buffer_nonempty = True
+    now = time.time()
+    d.handle_control("forcestop")
+    assert d.muted.is_set() and not d.dictation.buffer_nonempty
+    assert d._process(b"\x00\x20" * 16000, now - 2, now - 1) is False
+    names = [e["event"] for e in events(capsys.readouterr().out)]
+    assert "cleared" in names and "typed" not in names

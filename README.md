@@ -40,7 +40,8 @@ terminal instead, see [docs/setup.md](docs/setup.md).
 | "Hey Claude, ..." | Types what follows into Claude Code, and sends it after a pause |
 | "send" | Sends right away |
 | "Hey Claude, cancel" | Clears the input |
-| "Hey Claude, mic off" | Turns the microphone off |
+| "Hey Claude, stop" / "멈춰" | Interrupts Claude Code (Esc) |
+| "Hey Claude, mic off" / "음소거" | Turns the microphone off |
 | "Hey Claude, next session" / "이전 세션" | Switches Claude Code tabs (VS Code) |
 | "Hey Claude, new session" / "새 세션" | Opens a new session (VS Code) |
 | "Hey Claude, next window" / "다음 창" | Switches VS Code windows |

@@ -4,7 +4,7 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { parseLine, splitLines, statusFor, clickAction, expandHome, focusUpdate, SESSION_COMMANDS, pickTab } = require('./lib');
+const { parseLine, splitLines, statusFor, clickAction, expandHome, focusUpdate, SESSION_COMMANDS, pickTab, isBusy } = require('./lib');
 
 // Windows share one daemon. These files let the focused window receive what the owner's daemon asks for.
 const SHARED = process.env.MIC_STATE_DIR || path.join(os.homedir(), '.cache', 'mic');
@@ -133,6 +133,7 @@ function sync() {
     const activity = state.other && readJson(ACTIVITY_FILE);
     if (activity && activity.id !== lastActivity) {
       lastActivity = activity.id;
+      state.pendingUntil = activity.pendingUntil > Date.now() ? activity.pendingUntil : null;
       setPhase(activity.phase);
     }
     return;
@@ -150,7 +151,28 @@ function sync() {
   }
 }
 
+let busyContext = false;
+let ignoreEscUntil = 0; // the daemon presses Esc itself for "Hey Claude, stop"
+
+/** The Esc keybinding is only active while this context is true. */
+function updateBusy() {
+  const busy = Date.now() >= ignoreEscUntil && isBusy(state);
+  if (busy === busyContext) return;
+  busyContext = busy;
+  vscode.commands.executeCommand('setContext', 'mic.busy', busy);
+}
+
+/** Tell the other windows what the daemon is doing. */
+function share() {
+  if (child) {
+    writeJson(ACTIVITY_FILE, {
+      id: `${Date.now()}-${Math.random()}`, phase: state.phase, pendingUntil: state.pendingUntil,
+    });
+  }
+}
+
 function render() {
+  updateBusy();
   const pendingLeft = state.pendingUntil ? (state.pendingUntil - Date.now()) / 1000 : null;
   const s = statusFor({ ...state, pendingLeft: pendingLeft != null && pendingLeft > 0 ? pendingLeft : null });
   statusItem.text = s.text;
@@ -207,13 +229,18 @@ function handleEvent(ev) {
       break;
     case 'activity':
       setPhase(ev.phase);
-      writeJson(ACTIVITY_FILE, { id: `${Date.now()}-${Math.random()}`, phase: ev.phase });
+      share();
       break;
     case 'inject':
       if (cfg().get('focusClaudeInput')) runInFocusedWindow('claude-vscode.focus');
       break;
+    case 'interrupting':
+      ignoreEscUntil = Date.now() + 1500;
+      updateBusy();
+      break;
     case 'typed':
       setPending(ev.pending_s || 0);
+      share();
       break;
     case 'command':
       setPending(0);
@@ -222,6 +249,7 @@ function handleEvent(ev) {
     case 'submitted':
     case 'cleared':
       setPending(0);
+      share();
       break;
     case 'error':
       vscode.window.setStatusBarMessage(`mic: ${ev.message}`, 6000);
@@ -329,6 +357,12 @@ function activate(context) {
   reg('mic.unmute', () => control('unmute'));
   reg('mic.cancelPending', () => control('cancel'));
   reg('mic.sendNow', () => control('send'));
+  reg('mic.forceStop', () => {
+    if (Date.now() < ignoreEscUntil) return;
+    state.pendingUntil = null;
+    setPhase(null);
+    control('forcestop');
+  });
   reg('mic.showLog', () => output.show());
   reg('mic.statusClick', () => {
     const pendingLeft = state.pendingUntil ? (state.pendingUntil - Date.now()) / 1000 : null;

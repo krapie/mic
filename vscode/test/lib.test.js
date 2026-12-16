@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { pickTab, SESSION_COMMANDS, focusUpdate, parseLine, splitLines, statusFor, clickAction, expandHome } = require('../lib');
+const { isBusy, pickTab, SESSION_COMMANDS, focusUpdate, parseLine, splitLines, statusFor, clickAction, expandHome } = require('../lib');
 
 test('parseLine reads events and ignores log lines', () => {
   assert.deepStrictEqual(parseLine('@@mic {"event":"state","muted":true}'), { event: 'state', muted: true });
@@ -81,4 +81,12 @@ test('statusFor shows what the daemon is hearing', () => {
 
 test('new session opens a new tab', () => {
   assert.strictEqual(SESSION_COMMANDS.new_session, 'claude-vscode.editor.open');
+});
+
+test('Esc only force stops while mic is doing something', () => {
+  assert.strictEqual(isBusy({ phase: null, pendingUntil: null }), false);
+  assert.strictEqual(isBusy({ phase: 'heard', pendingUntil: null }), false);
+  assert.strictEqual(isBusy({ phase: 'hearing' }), true);
+  assert.strictEqual(isBusy({ phase: null, pendingUntil: 123 }), true);
+  assert.strictEqual(isBusy({ phase: 'hearing', muted: true }), false);
 });

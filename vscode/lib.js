@@ -54,6 +54,11 @@ function statusFor(s) {
   return { text: '$(mic) mic', tooltip: 'Listening for "Hey Claude". Click to mute.', warn: false };
 }
 
+/** Whether there is something Esc should force stop. Otherwise Esc keeps its normal meaning. */
+function isBusy(s) {
+  return !s.muted && (s.pendingUntil != null || s.phase === 'hearing' || s.phase === 'transcribing');
+}
+
 /** What a click on the status bar should do for a state. */
 function clickAction(s) {
   if (s.other) return 'toggle';
@@ -104,4 +109,4 @@ function expandHome(p, home) {
   return p === '~' ? home : p.startsWith('~/') ? home + p.slice(1) : p;
 }
 
-module.exports = { pickTab, SESSION_COMMANDS, focusUpdate, PREFIX, parseLine, splitLines, statusFor, clickAction, expandHome };
+module.exports = { pickTab, SESSION_COMMANDS, focusUpdate, PREFIX, parseLine, splitLines, statusFor, clickAction, isBusy, expandHome };

@@ -2,6 +2,11 @@
 
 Notable changes to the daemon and the VS Code extension. Versions follow the extension's tags.
 
+## Unreleased
+
+- "Hey Claude, stop" interrupts Claude Code. Korean phrases for mute and stop.
+- Esc in VS Code force stops mic while it is busy: nothing is sent and the microphone goes off.
+
 ## 0.5.2
 
 - The project is open source: MIT license, contribution and security documents, CI, lint and a CLA.

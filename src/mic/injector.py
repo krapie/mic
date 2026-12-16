@@ -46,6 +46,9 @@ class TmuxInjector:
     def submit(self) -> None:
         self._run("send-keys", "-t", self.target, "Enter")
 
+    def interrupt(self) -> None:
+        self._run("send-keys", "-t", self.target, "Escape")
+
     def clear(self, keys: list[str]) -> None:
         for k in keys:
             self._run("send-keys", "-t", self.target, _tmux_key(k))
@@ -129,6 +132,9 @@ class PasteInjector:
         time.sleep(0.2)
         if saved is not None:
             _pbcopy(saved)
+
+    def interrupt(self) -> None:
+        self.press("esc")
 
     def press(self, combo: str) -> None:
         self._guard()

@@ -57,9 +57,11 @@ class KeywordConfig:
         ]
     )
     # Only when it is the whole utterance: stops listening until toggled back on.
-    mute: list[str] = field(default_factory=lambda: ["mute", "mute mic", "mic off", "stop listening"])
+    mute: list[str] = field(default_factory=lambda: ["mute", "mute mic", "mic off", "stop listening", "음소거", "마이크 꺼"])
+    # Interrupt Claude Code (presses Esc). Whole utterance.
+    stop: list[str] = field(default_factory=lambda: ["stop", "stop it", "interrupt", "멈춰", "중지", "그만"])
     # Only heard in "soft" mute mode, and only after the wake phrase.
-    unmute: list[str] = field(default_factory=lambda: ["mic on", "unmute", "unmute mic", "start listening", "wake up"])
+    unmute: list[str] = field(default_factory=lambda: ["mic on", "unmute", "unmute mic", "start listening", "wake up", "마이크 켜"])
     # Editor commands (VS Code extension only). Whole utterance, never typed as text.
     next_session: list[str] = field(default_factory=lambda: ["next session", "다음 세션"])
     previous_session: list[str] = field(default_factory=lambda: ["previous session", "last session", "이전 세션"])

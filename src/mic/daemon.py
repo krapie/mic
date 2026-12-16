@@ -76,6 +76,7 @@ class Daemon:
         self._auto_sent_at: float | None = None
         self._pending = 0  # utterances queued or being transcribed
         self._speaking = False
+        self._stopped_at = 0.0  # utterances that ended before a force stop are thrown away
         self._lock = threading.Lock()  # guards dictation state, counters and the injector
         self._stop = threading.Event()
 
@@ -114,6 +115,8 @@ class Daemon:
             self.toggle_mute()
         elif cmd == "window":
             self._window_focused = arg.strip() == "1"
+        elif cmd == "forcestop":
+            self.force_stop()
         elif cmd == "cancel":
             with self._lock:
                 if self.dictation.buffer_nonempty:
@@ -160,6 +163,16 @@ class Daemon:
             self._sound("mute")
             self.emit("state", muted=True)
 
+    def force_stop(self) -> None:
+        """Esc in the editor: nothing gets sent any more and the microphone goes off."""
+        with self._lock:
+            self._stopped_at = time.time()
+            self.dictation.buffer_nonempty = False  # unsent text stays in the input, unsent
+        log("⏹  force stop")
+        if not self.muted.is_set():
+            self.toggle_mute()
+        self.emit("cleared")
+
     # -- actions ---------------------------------------------------------
     def _apply(self, actions) -> None:
         for a in actions:
@@ -201,6 +214,14 @@ class Daemon:
                         self.injector.submit()
                     self._auto_sent_at = time.time() if a.text == "auto" else None
                     self.emit("submitted", auto=a.text == "auto")
+                elif a.kind == "interrupt":
+                    log("⏹  stop (Esc)")
+                    self.emit("interrupting")  # so the controller does not take our own Esc for yours
+                    self._sound("clear")
+                    if self.injector:
+                        self._before_inject()
+                        self.injector.interrupt()
+                    self.emit("cleared")  # also ends the controller's send countdown
                 elif a.kind == "clear":
                     log("⌫  clear input")
                     self._sound("clear")
@@ -275,6 +296,8 @@ class Daemon:
         cut_off = (sent_at is not None and start is not None and start - sent_at <= RESUME_AFTER_SEND_S
                    and self.dictation.continues_sentence(text))
         self._prev_end = end
+        if end is not None and end <= self._stopped_at:
+            return False  # force stopped while this was being transcribed
         with self._lock:
             # The auto-send pause is measured from when the text appears, so you always get
             # the full window to say "cancel" after seeing it.

@@ -19,3 +19,4 @@ clone it elsewhere, set `mic.projectPath`.
 - Status bar: waiting, hearing, transcribing, heard, sending countdown, muted.
 - Voice commands in English or Korean: switch Claude Code tabs, open a new session, switch windows.
 - Click the status bar item to mute, or to discard text before it is sent.
+- Esc force stops while mic is busy.
