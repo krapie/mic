@@ -1,5 +1,5 @@
 [project]
-name = "voice-claude"
+name = "mic"
 version = "0.1.0"
 description = "Always-on local voice dictation for Claude Code: VAD, Whisper STT, keyword-driven submit."
 requires-python = ">=3.12"
@@ -15,14 +15,14 @@ dependencies = [
 dev = ["pytest>=9.2.0"]
 
 [project.scripts]
-voice-claude = "voice_claude.cli:main"
+mic = "mic.cli:main"
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/voice_claude"]
+packages = ["src/mic"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

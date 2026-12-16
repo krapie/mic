@@ -1,6 +1,6 @@
-from voice_claude.segmenter import CHUNK_BYTES, Segmenter
-from voice_claude.stt import is_hallucination, segment_ok
-from voice_claude.config import SttConfig
+from mic.segmenter import CHUNK_BYTES, Segmenter
+from mic.stt import is_hallucination, segment_ok
+from mic.config import SttConfig
 
 CH = b"\x01\x00" * (CHUNK_BYTES // 2)
 

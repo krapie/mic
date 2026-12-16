@@ -18,7 +18,7 @@ from .keywords import Dictation
 from .segmenter import CHUNK_BYTES, CHUNK_SAMPLES, SAMPLE_RATE, Segmenter
 from .stt import Transcriber, pcm16_to_float32, rms
 
-STATE_DIR = Path.home() / ".cache" / "voice-claude"
+STATE_DIR = Path.home() / ".cache" / "mic"
 PID_FILE = STATE_DIR / "daemon.pid"
 
 _SOUNDS = {
@@ -171,7 +171,7 @@ class Daemon:
         )
         mode = "dry-run (no typing)" if self.dry_run else type(self.injector).__name__
         k = self.cfg.keywords
-        log(f"ready. output={mode} wake={k.wake[:2]} send={k.send[:2]} auto_send={k.auto_send_s}s (SIGUSR1 / `voice-claude toggle` mutes)")
+        log(f"ready. output={mode} wake={k.wake[:2]} send={k.send[:2]} auto_send={k.auto_send_s}s (SIGUSR1 / `mic toggle` mutes)")
         if self.injector and type(self.injector).__name__ == "PasteInjector":
             from .injector import accessibility_trusted
 
@@ -224,7 +224,7 @@ class Daemon:
             keyboard.GlobalHotKeys({hk: self.toggle_mute}).start()
             log(f"mute hotkey: {hk}")
         except Exception as e:
-            log(f"✗ hotkey unavailable ({e}); use `voice-claude toggle`")
+            log(f"✗ hotkey unavailable ({e}); use `mic toggle`")
 
 
 def send_toggle() -> bool:

@@ -1,4 +1,4 @@
-from voice_claude.injector import parse_lsappinfo_name
+from mic.injector import parse_lsappinfo_name
 
 
 def test_parse_both_lsappinfo_styles():

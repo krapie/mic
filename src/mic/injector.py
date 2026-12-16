@@ -96,7 +96,7 @@ class PasteInjector:
         if not accessibility_trusted():
             raise InjectError(
                 "Accessibility permission missing: macOS silently drops our key presses. Enable the app "
-                "that runs voice-claude (e.g. Terminal) in System Settings, Privacy & Security, Accessibility, "
+                "that runs mic (e.g. Terminal) in System Settings, Privacy & Security, Accessibility, "
                 "then quit and reopen it."
             )
         if self.cfg.focus_app:

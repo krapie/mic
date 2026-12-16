@@ -10,7 +10,7 @@ from pathlib import Path
 
 CONFIG_PATHS = [
     Path("config.toml"),
-    Path.home() / ".config" / "voice-claude" / "config.toml",
+    Path.home() / ".config" / "mic" / "config.toml",
 ]
 
 

@@ -1,4 +1,4 @@
-"""voice-claude command line."""
+"""mic command line."""
 
 from __future__ import annotations
 
@@ -177,17 +177,17 @@ def cmd_install_service(args, cfg) -> int:
     project = Path(__file__).resolve().parents[2]
     uv = subprocess.run(["which", "uv"], capture_output=True, text=True).stdout.strip() or "uv"
     plist = {
-        "Label": "dev.voice-claude",
-        "ProgramArguments": [uv, "run", "--project", str(project), "voice-claude", "run"]
+        "Label": "dev.mic",
+        "ProgramArguments": [uv, "run", "--project", str(project), "mic", "run"]
         + (["--config", str(Path(args.config).resolve())] if args.config else []),
         "WorkingDirectory": str(project),
         "RunAtLoad": True,
         "KeepAlive": True,
-        "StandardOutPath": str(Path.home() / "Library/Logs/voice-claude.log"),
-        "StandardErrorPath": str(Path.home() / "Library/Logs/voice-claude.log"),
+        "StandardOutPath": str(Path.home() / "Library/Logs/mic.log"),
+        "StandardErrorPath": str(Path.home() / "Library/Logs/mic.log"),
         "EnvironmentVariables": {"PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"},
     }
-    dest = Path.home() / "Library/LaunchAgents/dev.voice-claude.plist"
+    dest = Path.home() / "Library/LaunchAgents/dev.mic.plist"
     if args.print_only:
         sys.stdout.buffer.write(plistlib.dumps(plist))
         return 0
@@ -197,7 +197,7 @@ def cmd_install_service(args, cfg) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(prog="voice-claude", description=__doc__)
+    p = argparse.ArgumentParser(prog="mic", description=__doc__)
     p.add_argument("--config", help="path to config.toml")
     sub = p.add_subparsers(dest="cmd", required=True)
 

@@ -1,15 +1,15 @@
-# Copy to ./config.toml or ~/.config/voice-claude/config.toml and edit.
+# Copy to ./config.toml or ~/.config/mic/config.toml and edit.
 # Every key is optional; the values below are the defaults.
 
 [audio]
-device = ""            # "" = system default, or an index / name substring (see `voice-claude devices`)
+device = ""            # "" = system default, or an index / name substring (see `mic devices`)
 vad_threshold = 0.5    # raise if room noise starts utterances, lower if your voice is missed
 vad_release = 0.35
 end_silence_ms = 700   # pause that ends an utterance; raise if it cuts you off mid-sentence
 min_speech_ms = 300    # shorter blips are ignored
 preroll_ms = 300
 max_utterance_s = 30
-min_rms = 0.004        # quieter audio is never transcribed (see `voice-claude calibrate`)
+min_rms = 0.004        # quieter audio is never transcribed (see `mic calibrate`)
 
 [stt]
 model = "mlx-community/whisper-large-v3-turbo"

@@ -1,5 +1,5 @@
-from voice_claude.config import KeywordConfig
-from voice_claude.keywords import Dictation
+from mic.config import KeywordConfig
+from mic.keywords import Dictation
 
 
 def run(d, *lines, start=1.0):

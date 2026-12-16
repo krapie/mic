@@ -1,4 +1,4 @@
-# voice-claude
+# mic
 
 Always-on local voice dictation for Claude Code. It listens to your microphone, transcribes
 speech on your Mac with Whisper, and types it into Claude Code. A spoken keyword presses Enter.
@@ -21,7 +21,7 @@ With the defaults (`wake_required = true`):
 | "테스트도 추가해줘" | More text is appended while the session is active |
 | "...and run the tests, send" | Text is typed and Enter is pressed (the word "send" is removed) |
 | "Hey Claude, cancel" | The input line is cleared |
-| "Hey Claude, mute" | The microphone stream is stopped until you run `voice-claude toggle` |
+| "Hey Claude, mute" | The microphone stream is stopped until you run `mic toggle` |
 
 The keywords are English only ("hey claude", "send" or "send it", "cancel", "mute"). What you dictate
 can be Korean, English, or both. Whisper's spelling of the wake phrase varies ("Hey Cloud", "Hey, Claude."),
@@ -40,10 +40,10 @@ Requires an Apple Silicon Mac, [uv](https://docs.astral.sh/uv/), and `ffmpeg` (o
 file-based commands). The first run downloads the Whisper model (about 1.5 GB).
 
 ```bash
-cd voice-claude
+cd mic
 uv sync
 cp config.example.toml config.toml
-uv run voice-claude check
+uv run mic check
 ```
 
 Grant the app you run it from (Terminal, iTerm, VS Code) Microphone access. For paste mode it also
@@ -67,24 +67,24 @@ presses Cmd+V and Return in the frontmost app, and restores your clipboard. It r
 the frontmost app is in `output.allowed_apps`, so a stray utterance cannot land in your browser.
 Keep the Claude Code input focused.
 
-Try it without speaking: `uv run voice-claude test-inject "hello" --submit`.
+Try it without speaking: `uv run mic test-inject "hello" --submit`.
 
 ## Run
 
 ```bash
-uv run voice-claude run --dry-run   # show what it hears and would do, type nothing
-uv run voice-claude run             # the real thing
-uv run voice-claude toggle          # mute / unmute the running daemon
+uv run mic run --dry-run   # show what it hears and would do, type nothing
+uv run mic run             # the real thing
+uv run mic toggle          # mute / unmute the running daemon
 ```
 
 Start at login with launchd:
 
 ```bash
-uv run voice-claude install-service
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.voice-claude.plist
+uv run mic install-service
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.mic.plist
 ```
 
-Logs go to `~/Library/Logs/voice-claude.log`. The first launch under launchd asks for microphone
+Logs go to `~/Library/Logs/mic.log`. The first launch under launchd asks for microphone
 access again, because it is a different process than your terminal.
 
 ## Tuning
@@ -92,7 +92,7 @@ access again, because it is a different process than your terminal.
 | Symptom | Try |
 |---|---|
 | Cuts you off mid-sentence | Raise `audio.end_silence_ms` (900 to 1200) |
-| Room noise starts utterances | Run `voice-claude calibrate`, raise `audio.vad_threshold` / `min_rms` |
+| Room noise starts utterances | Run `mic calibrate`, raise `audio.vad_threshold` / `min_rms` |
 | Your voice is missed | Lower `audio.vad_threshold`, move closer to the mic |
 | Wrong language on short phrases | Set `stt.language = "ko"` or `"en"` |
 | Wake or send word not recognized | Add the spelling Whisper actually produced to the keyword list (see `run --dry-run`) |
@@ -102,8 +102,8 @@ access again, because it is a different process than your terminal.
 Debug without a microphone:
 
 ```bash
-uv run voice-claude run-file speech.wav     # full pipeline on a file
-uv run voice-claude simulate "Hey Claude, hello send"   # keyword machine only
+uv run mic run-file speech.wav     # full pipeline on a file
+uv run mic simulate "Hey Claude, hello send"   # keyword machine only
 uv run pytest
 ```
 
@@ -114,4 +114,4 @@ uv run pytest
 - The bare word "Claude" does not wake it; only "hey claude" and its listed variants do.
 - Clearing uses Ctrl+U, which removes the current line. Multi-line prompts are not fully cleared.
 - Each utterance is transcribed after you pause, so text appears about 1 to 2 seconds after you stop talking.
-- An always-on microphone picks up other people in the room. Say "Hey Claude, mute" or run `voice-claude toggle` when you need privacy.
+- An always-on microphone picks up other people in the room. Say "Hey Claude, mute" or run `mic toggle` when you need privacy.
