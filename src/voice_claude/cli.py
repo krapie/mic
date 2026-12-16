@@ -1,0 +1,234 @@
+"""voice-claude command line."""
+
+from __future__ import annotations
+
+import argparse
+import plistlib
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+
+from .config import load_config
+from .segmenter import CHUNK_BYTES, SAMPLE_RATE
+
+
+def _load_audio(path: str) -> np.ndarray:
+    out = subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", path, "-f", "s16le", "-ac", "1", "-ar", str(SAMPLE_RATE), "-"],
+        capture_output=True, check=True,
+    ).stdout
+    return np.frombuffer(out, dtype=np.int16).astype(np.float32) / 32768.0
+
+
+def cmd_run(args, cfg) -> int:
+    from .daemon import Daemon
+
+    return Daemon(cfg, dry_run=args.dry_run).run()
+
+
+def cmd_devices(args, cfg) -> int:
+    import sounddevice as sd
+
+    print(sd.query_devices())
+    return 0
+
+
+def cmd_transcribe(args, cfg) -> int:
+    from .stt import Transcriber
+
+    t = Transcriber(cfg.stt)
+    for f in args.files:
+        audio = _load_audio(f)
+        t0 = time.time()
+        text = t.transcribe(audio)
+        print(f"{f}: {text!r}  ({audio.size / SAMPLE_RATE:.1f}s audio, {time.time() - t0:.2f}s)")
+    return 0
+
+
+def cmd_run_file(args, cfg) -> int:
+    """Push audio files through VAD, segmenter, STT and the keyword machine (no typing)."""
+    from pysilero_vad import SileroVoiceActivityDetector
+
+    from .keywords import Dictation
+    from .segmenter import Segmenter
+    from .stt import Transcriber
+
+    a = cfg.audio
+    vad = SileroVoiceActivityDetector()
+    seg = Segmenter(a.vad_threshold, a.vad_release, a.end_silence_ms, a.min_speech_ms, a.preroll_ms, a.max_utterance_s)
+    stt = Transcriber(cfg.stt)
+    dictation = Dictation(cfg.keywords)
+    now = 0.0
+    for f in args.files:
+        pcm = (_load_audio(f) * 32768).astype(np.int16).tobytes()
+        pcm += b"\x00" * (SAMPLE_RATE * 2)  # trailing silence closes the last utterance
+        utts = []
+        for i in range(0, len(pcm) - CHUNK_BYTES + 1, CHUNK_BYTES):
+            chunk = pcm[i : i + CHUNK_BYTES]
+            u = seg.feed(chunk, vad(chunk))
+            if u:
+                utts.append(u)
+        print(f"{f}: {len(utts)} utterance(s)")
+        for u in utts:
+            text = stt.transcribe(np.frombuffer(u, dtype=np.int16).astype(np.float32) / 32768.0)
+            now += 1.0
+            acts = dictation.feed(text, now=now) if text else []
+            print(f"  heard {text!r:55} -> {[(x.kind, x.text) if x.text else x.kind for x in acts]}")
+    return 0
+
+
+def cmd_simulate(args, cfg) -> int:
+    """Run text lines through the keyword machine and show the resulting actions."""
+    from .keywords import Dictation
+
+    d = Dictation(cfg.keywords)
+    now = 0.0
+    for line in args.lines:
+        now += 1.0
+        acts = d.feed(line, now=now)
+        print(f"{line!r:50} -> {[(a.kind, a.text) if a.text else a.kind for a in acts]}")
+    return 0
+
+
+def cmd_toggle(args, cfg) -> int:
+    from .daemon import send_toggle
+
+    if send_toggle():
+        print("toggled mute")
+        return 0
+    print("daemon is not running", file=sys.stderr)
+    return 1
+
+
+def cmd_check(args, cfg) -> int:
+    import sounddevice as sd
+
+    print(f"config: {getattr(cfg, '_source', 'defaults')}")
+    try:
+        dev = sd.query_devices(kind="input")
+        print(f"mic: {dev['name']}")
+    except Exception as e:
+        print(f"mic: ✗ {e}")
+    for tool in ("ffmpeg", "tmux", "afplay"):
+        found = subprocess.run(["which", tool], capture_output=True).returncode == 0
+        print(f"{tool}: {'ok' if found else 'missing'}")
+    if cfg.output.tmux_target:
+        r = subprocess.run(["tmux", "has-session", "-t", cfg.output.tmux_target.split(":")[0]], capture_output=True)
+        print(f"tmux target {cfg.output.tmux_target}: {'ok' if r.returncode == 0 else '✗ session not found'}")
+    from .injector import accessibility_trusted, frontmost_app
+
+    print(f"frontmost app: {frontmost_app()!r}")
+    print(f"accessibility (needed for paste mode): {'ok' if accessibility_trusted() else '✗ not granted to this process'}")
+    return 0
+
+
+def cmd_test_inject(args, cfg) -> int:
+    from .injector import make_injector
+
+    inj = make_injector(cfg.output)
+    print(f"injecting into {type(inj).__name__} in 3 seconds. Focus your Claude Code input now.")
+    time.sleep(3)
+    inj.type(args.text)
+    if args.submit:
+        inj.submit()
+    return 0
+
+
+def cmd_calibrate(args, cfg) -> int:
+    """Listen to the room and suggest audio.min_rms and vad settings."""
+    import sounddevice as sd
+    from pysilero_vad import SileroVoiceActivityDetector
+
+    from .daemon import resolve_device
+
+    vad = SileroVoiceActivityDetector()
+
+    def record(seconds: float, label: str):
+        print(label, flush=True)
+        n = int(seconds * SAMPLE_RATE)
+        buf = sd.rec(n, samplerate=SAMPLE_RATE, channels=1, dtype="int16", device=resolve_device(cfg.audio.device))
+        sd.wait()
+        pcm = buf.tobytes()
+        probs = [vad(pcm[i : i + CHUNK_BYTES]) for i in range(0, len(pcm) - CHUNK_BYTES, CHUNK_BYTES)]
+        return pcm, probs
+
+    ambient, aprobs = record(3, "Stay quiet for 3 seconds ...")
+    a_rms = float(np.sqrt(np.mean((np.frombuffer(ambient, dtype=np.int16) / 32768.0) ** 2)))
+    speech, sprobs = record(5, "Now speak normally for 5 seconds ...")
+    s_arr = np.frombuffer(speech, dtype=np.int16) / 32768.0
+    s_rms = float(np.sqrt(np.mean(s_arr**2)))
+    print(f"\nambient rms {a_rms:.4f}   speech rms {s_rms:.4f}")
+    print(f"ambient max speech-prob {max(aprobs):.2f} (should stay under vad_threshold {cfg.audio.vad_threshold})")
+    print(f"speech  max speech-prob {max(sprobs):.2f}, chunks above threshold: "
+          f"{sum(p >= cfg.audio.vad_threshold for p in sprobs)}/{len(sprobs)}")
+    print("\nSuggested [audio] settings:")
+    print(f"  min_rms = {max(a_rms * 2.5, 0.002):.4f}")
+    if max(aprobs) >= cfg.audio.vad_threshold:
+        print(f"  vad_threshold = {min(0.9, max(aprobs) + 0.1):.2f}   # room noise triggers the VAD")
+    if max(sprobs) < cfg.audio.vad_threshold + 0.1:
+        print("  # speech barely clears the VAD: lower vad_threshold or move closer to the mic")
+    return 0
+
+
+def cmd_install_service(args, cfg) -> int:
+    project = Path(__file__).resolve().parents[2]
+    uv = subprocess.run(["which", "uv"], capture_output=True, text=True).stdout.strip() or "uv"
+    plist = {
+        "Label": "dev.voice-claude",
+        "ProgramArguments": [uv, "run", "--project", str(project), "voice-claude", "run"]
+        + (["--config", str(Path(args.config).resolve())] if args.config else []),
+        "WorkingDirectory": str(project),
+        "RunAtLoad": True,
+        "KeepAlive": True,
+        "StandardOutPath": str(Path.home() / "Library/Logs/voice-claude.log"),
+        "StandardErrorPath": str(Path.home() / "Library/Logs/voice-claude.log"),
+        "EnvironmentVariables": {"PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"},
+    }
+    dest = Path.home() / "Library/LaunchAgents/dev.voice-claude.plist"
+    if args.print_only:
+        sys.stdout.buffer.write(plistlib.dumps(plist))
+        return 0
+    dest.write_bytes(plistlib.dumps(plist))
+    print(f"wrote {dest}\nStart it with:\n  launchctl bootstrap gui/$(id -u) {dest}\nStop it with:\n  launchctl bootout gui/$(id -u) {dest}")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="voice-claude", description=__doc__)
+    p.add_argument("--config", help="path to config.toml")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    r = sub.add_parser("run", help="start the always-on listener")
+    r.add_argument("--dry-run", action="store_true", help="transcribe and show actions, but type nothing")
+    r.set_defaults(fn=cmd_run)
+    sub.add_parser("devices", help="list audio devices").set_defaults(fn=cmd_devices)
+    t = sub.add_parser("transcribe", help="transcribe audio files with the configured model")
+    t.add_argument("files", nargs="+")
+    t.set_defaults(fn=cmd_transcribe)
+    rf = sub.add_parser("run-file", help="run audio files through the full pipeline without typing")
+    rf.add_argument("files", nargs="+")
+    rf.set_defaults(fn=cmd_run_file)
+    s = sub.add_parser("simulate", help="run text lines through the keyword machine")
+    s.add_argument("lines", nargs="+")
+    s.set_defaults(fn=cmd_simulate)
+    sub.add_parser("toggle", help="mute/unmute the running daemon").set_defaults(fn=cmd_toggle)
+    sub.add_parser("check", help="check mic, tools and tmux target").set_defaults(fn=cmd_check)
+    ti = sub.add_parser("test-inject", help="type text into the configured target after 3 seconds")
+    ti.add_argument("text")
+    ti.add_argument("--submit", action="store_true")
+    ti.set_defaults(fn=cmd_test_inject)
+    sub.add_parser("calibrate", help="measure room noise and suggest audio settings").set_defaults(fn=cmd_calibrate)
+    sv = sub.add_parser("install-service", help="write a launchd agent plist")
+    sv.add_argument("--print-only", action="store_true")
+    sv.set_defaults(fn=cmd_install_service)
+
+    args = p.parse_args(argv)
+    cfg = load_config(args.config)
+    return args.fn(args, cfg)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

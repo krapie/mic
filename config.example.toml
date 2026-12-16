@@ -1,0 +1,45 @@
+# Copy to ./config.toml or ~/.config/voice-claude/config.toml and edit.
+# Every key is optional; the values below are the defaults.
+
+[audio]
+device = ""            # "" = system default, or an index / name substring (see `voice-claude devices`)
+vad_threshold = 0.5    # raise if room noise starts utterances, lower if your voice is missed
+vad_release = 0.35
+end_silence_ms = 700   # pause that ends an utterance; raise if it cuts you off mid-sentence
+min_speech_ms = 300    # shorter blips are ignored
+preroll_ms = 300
+max_utterance_s = 30
+min_rms = 0.004        # quieter audio is never transcribed (see `voice-claude calibrate`)
+
+[stt]
+model = "mlx-community/whisper-large-v3-turbo"
+# "auto" picks the language per utterance (best for mixed Korean/English).
+# Use "ko" or "en" if short utterances get the wrong language.
+language = "auto"
+# Bias toward your vocabulary. Keep it short; long prompts can leak into the output.
+initial_prompt = "Hey Claude, send, Claude Code, git, pytest, TypeScript, 리팩터링"
+
+[keywords]
+wake_required = true   # false = always-on: every utterance is typed, no wake phrase needed
+wake = ["hey claude", "hey cloud", "hey clod", "hay claude", "hey claud"]
+send = ["send", "send it"]   # end of utterance: press Enter
+cancel = ["cancel", "cancel that", "scratch that"]  # whole utterance: clear input
+mute = ["mute", "mute mic"]                          # whole utterance: stop listening
+send_mode = "trailing" # "own_utterance" = the send word must be said alone after a pause (safer)
+active_timeout_s = 20  # seconds of silence before the wake phrase is needed again
+
+[output]
+# "auto": tmux when tmux_target is set, otherwise paste into the focused app.
+mode = "auto"
+tmux_target = ""       # e.g. "claude:0.0" (session:window.pane)
+# Paste mode types only while one of these apps is frontmost (substring match).
+allowed_apps = ["code", "cursor", "terminal", "iterm", "ghostty", "wezterm", "alacritty", "kitty", "warp", "claude"]
+focus_app = ""         # e.g. "Visual Studio Code" to bring it forward before pasting
+clear_keys = ["ctrl+u"]
+restore_clipboard = true
+submit_delay_s = 0.15
+
+[ui]
+sounds = true
+mute_hotkey = ""       # e.g. "<ctrl>+<alt>+m" (needs Input Monitoring permission)
+log_transcripts = true # false keeps transcripts out of the log

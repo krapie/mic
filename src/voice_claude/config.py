@@ -1,0 +1,122 @@
+"""Configuration: defaults in code, overridden by a TOML file."""
+
+from __future__ import annotations
+
+import dataclasses
+import sys
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+
+CONFIG_PATHS = [
+    Path("config.toml"),
+    Path.home() / ".config" / "voice-claude" / "config.toml",
+]
+
+
+@dataclass
+class AudioConfig:
+    device: str = ""  # "" = system default; otherwise index or name substring
+    vad_threshold: float = 0.5  # speech start probability
+    vad_release: float = 0.35  # probability below which a chunk counts as silence
+    end_silence_ms: int = 700  # silence that closes an utterance
+    min_speech_ms: int = 300  # shorter blips are discarded
+    preroll_ms: int = 300  # audio kept from before speech was detected
+    max_utterance_s: float = 30.0
+    min_rms: float = 0.004  # utterances quieter than this are never transcribed
+
+
+@dataclass
+class SttConfig:
+    model: str = "mlx-community/whisper-large-v3-turbo"
+    # "auto" detects per utterance (good for mixed ko/en), or "ko" / "en".
+    language: str = "auto"
+    # Biases decoding toward your vocabulary. Keep it short.
+    initial_prompt: str = "Hey Claude, send, Claude Code, git, pytest, TypeScript, 리팩터링"
+    no_speech_threshold: float = 0.6
+    min_avg_logprob: float = -1.0
+    max_compression_ratio: float = 2.4
+
+
+@dataclass
+class KeywordConfig:
+    # IDLE only reacts to utterances that start with a wake phrase when wake_required.
+    wake_required: bool = True
+    wake: list[str] = field(
+        default_factory=lambda: ["hey claude", "hey cloud", "hey clod", "hay claude", "hey claud"]
+    )
+    # Said at the END of an utterance: strips the keyword and presses Enter.
+    send: list[str] = field(default_factory=lambda: ["send", "send it"])
+    # Only when it is the whole utterance: clears the input line.
+    cancel: list[str] = field(default_factory=lambda: ["cancel", "cancel that", "scratch that"])
+    # Only when it is the whole utterance: stops listening until toggled back on.
+    mute: list[str] = field(default_factory=lambda: ["mute", "mute mic"])
+    # "trailing": keyword may end a sentence. "own_utterance": keyword must be said alone
+    # (after a pause), which is safer against accidental sends.
+    send_mode: str = "trailing"
+    # Seconds of inactivity before ACTIVE falls back to IDLE (wake_required only).
+    active_timeout_s: float = 20.0
+
+
+@dataclass
+class OutputConfig:
+    # "auto": tmux if tmux_target is set, otherwise paste into the focused app.
+    mode: str = "auto"
+    tmux_target: str = ""  # e.g. "claude:0.0"
+    # Paste mode refuses to type unless the frontmost app is one of these (substring, case-insensitive).
+    allowed_apps: list[str] = field(
+        default_factory=lambda: [
+            "code", "cursor", "terminal", "iterm", "ghostty", "wezterm",
+            "alacritty", "kitty", "warp", "claude",
+        ]
+    )
+    focus_app: str = ""  # optionally bring this app forward before pasting
+    # Key combos pressed before each paste/submit/clear, e.g. a VS Code shortcut bound to
+    # "claude-vscode.focus" so the Claude input has the cursor. Must be idempotent (not a toggle).
+    focus_keys: list[str] = field(default_factory=list)
+    clear_keys: list[str] = field(default_factory=lambda: ["ctrl+u"])
+    restore_clipboard: bool = True
+    submit_delay_s: float = 0.15
+
+
+@dataclass
+class UiConfig:
+    sounds: bool = True
+    # pynput hotkey syntax, e.g. "<ctrl>+<alt>+m". Empty disables the global hotkey.
+    mute_hotkey: str = ""
+    log_transcripts: bool = True
+
+
+@dataclass
+class Config:
+    audio: AudioConfig = field(default_factory=AudioConfig)
+    stt: SttConfig = field(default_factory=SttConfig)
+    keywords: KeywordConfig = field(default_factory=KeywordConfig)
+    output: OutputConfig = field(default_factory=OutputConfig)
+    ui: UiConfig = field(default_factory=UiConfig)
+
+
+def _apply(section_obj, values: dict, section: str) -> None:
+    known = {f.name for f in dataclasses.fields(section_obj)}
+    for key, val in values.items():
+        if key not in known:
+            print(f"[config] unknown key ignored: [{section}] {key}", file=sys.stderr)
+            continue
+        setattr(section_obj, key, val)
+
+
+def load_config(path: str | Path | None = None) -> Config:
+    cfg = Config()
+    candidates = [Path(path)] if path else CONFIG_PATHS
+    for p in candidates:
+        if p.is_file():
+            with p.open("rb") as fh:
+                data = tomllib.load(fh)
+            for section, values in data.items():
+                if hasattr(cfg, section) and isinstance(values, dict):
+                    _apply(getattr(cfg, section), values, section)
+                else:
+                    print(f"[config] unknown section ignored: [{section}]", file=sys.stderr)
+            cfg._source = p  # type: ignore[attr-defined]
+            break
+    return cfg
