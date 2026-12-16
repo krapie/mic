@@ -64,7 +64,7 @@ Or build it from a checkout:
 ```bash
 cd ~/Downloads/mic/vscode
 npm run package
-code --install-extension mic-voice-0.5.0.vsix
+code --install-extension mic-voice-0.5.1.vsix
 ```
 
 The extension only drives the daemon, so the mic repository has to be on the machine either way.

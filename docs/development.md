@@ -20,8 +20,9 @@ microphone is never left open after VS Code dies.
 Set the new `version` in `vscode/package.json`, commit, then push a matching tag:
 
 ```bash
-git tag v0.5.0 && git push origin v0.5.0
+git tag v0.5.1 && git push origin v0.5.1
 ```
 
 `.github/workflows/release.yml` tests and packages the extension and attaches the `.vsix` to a GitHub
-Release. It fails if the tag and the version differ.
+Release, then publishes it to the VS Code Marketplace under the `krapie` publisher. It fails if the tag
+and the version differ. The Marketplace listing is public and shows `vscode/README.md`.
