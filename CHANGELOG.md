@@ -2,9 +2,10 @@
 
 Notable changes to the daemon and the VS Code extension. Versions follow the extension's tags.
 
-## Unreleased
+## 0.5.2
 
-- Add license, contribution and security documents, issue and pull request templates, CI, lint and a CLA.
+- The project is open source: MIT license, contribution and security documents, CI, lint and a CLA.
+- The Marketplace page says where to get the daemon.
 
 ## 0.5.1
 

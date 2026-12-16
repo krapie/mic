@@ -3,9 +3,16 @@
 Runs the `mic` voice daemon from inside VS Code. You say "Hey Claude, ...", the speech is transcribed
 on your Mac with Whisper, typed into Claude Code and sent after a short pause.
 
-**This extension does not work on its own.** It needs the `mic` daemon project on your machine
-(`mic.projectPath`, default `~/Downloads/mic`), which is not publicly available at the moment.
-Requires an Apple Silicon Mac, `uv` and the Claude Code extension.
+**This extension does not work on its own.** It runs the `mic` daemon from
+[github.com/krapie/mic](https://github.com/krapie/mic), which has to be on your machine:
+
+```bash
+git clone https://github.com/krapie/mic.git ~/Downloads/mic
+cd ~/Downloads/mic && uv sync && cp config.example.toml config.toml
+```
+
+Requires an Apple Silicon Mac, [uv](https://docs.astral.sh/uv/) and the Claude Code extension. If you
+clone it elsewhere, set `mic.projectPath`.
 
 ## Features
 

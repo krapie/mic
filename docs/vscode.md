@@ -52,7 +52,9 @@ everything else and logs nothing).
 
 ## Install
 
-From a release (the repository is private, so use the signed-in `gh` CLI):
+Install **mic-voice** from the
+[VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=krapie.mic-voice), or take the
+`.vsix` from a release:
 
 ```bash
 gh release download --repo krapie/mic --pattern '*.vsix' --dir /tmp/mic-release
@@ -64,7 +66,7 @@ Or build it from a checkout:
 ```bash
 cd ~/Downloads/mic/vscode
 npm run package
-code --install-extension mic-voice-0.5.1.vsix
+code --install-extension mic-voice-0.5.2.vsix
 ```
 
 The extension only drives the daemon, so the mic repository has to be on the machine either way.

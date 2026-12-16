@@ -21,15 +21,14 @@ microphone is never left open after VS Code dies.
 Set the new `version` in `vscode/package.json`, commit, then push a matching tag:
 
 ```bash
-git tag v0.5.1 && git push origin v0.5.1
+git tag v0.5.2 && git push origin v0.5.2
 ```
 
 `.github/workflows/release.yml` tests and packages the extension and attaches the `.vsix` to a GitHub
 Release, then publishes it to the VS Code Marketplace under the `krapie` publisher. It fails if the tag
-and the version differ. The Marketplace listing is public and shows `vscode/README.md`.
+and the version differ. The Marketplace listing shows `vscode/README.md`.
 
 ## Branch protection
 
-Apply to `main` once the repository is public. The maintainer keeps pushing to `main` directly:
-require the checks `lint and test daemon`, `test extension` and `cla-check` for pull requests, leave
-"include administrators" off, and block force pushes and branch deletion.
+`main` is protected, and the maintainer keeps pushing to it directly: it requires the checks `lint and test daemon`, `test extension` and `cla-check` for pull requests, leaves
+"include administrators" off, and blocks force pushes and branch deletion.
