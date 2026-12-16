@@ -147,6 +147,17 @@ class Dictation:
         actions.append(self._type(self._join(rest)))
         return actions
 
+    def tick(self, now: float) -> list[Action]:
+        """Call periodically while nothing is being said or transcribed. Auto-submits after a pause."""
+        if not self.buffer_nonempty or self.cfg.auto_send_s <= 0:
+            return []
+        if now - self._last_activity < self.cfg.auto_send_s:
+            return []
+        self.buffer_nonempty = False
+        if self.cfg.wake_required:
+            self.active = False
+        return [Action("submit", "auto")]
+
     def reset(self) -> None:
         self.buffer_nonempty = False
         self.active = not self.cfg.wake_required

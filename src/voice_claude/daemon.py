@@ -52,6 +52,8 @@ class Daemon:
         self._unmuted = threading.Event()
         self._unmuted.set()
         self._utterances: queue.Queue[bytes | None] = queue.Queue()
+        self._pending = 0  # utterances queued or being transcribed
+        self._lock = threading.Lock()  # guards dictation state, counters and the injector
         self._stop = threading.Event()
 
     # -- feedback --------------------------------------------------------
@@ -86,7 +88,7 @@ class Daemon:
                     if self.injector:
                         self.injector.type(a.text)
                 elif a.kind == "submit":
-                    log("↵  submit")
+                    log("↵  submit (auto, after pause)" if a.text == "auto" else "↵  submit")
                     self._sound("submit")
                     if self.injector:
                         self.injector.submit()
@@ -106,21 +108,39 @@ class Daemon:
             pcm = self._utterances.get()
             if pcm is None:
                 return
-            audio = pcm16_to_float32(pcm)
-            if rms(audio) < self.cfg.audio.min_rms:
-                continue
-            t0 = time.time()
             try:
-                text = self.transcriber.transcribe(audio)
-            except Exception as e:  # keep the daemon alive on a bad utterance
-                log(f"✗ transcription failed: {e}")
-                continue
-            dt = time.time() - t0
-            if not text:
-                continue
-            shown = text if self.cfg.ui.log_transcripts else "(hidden)"
-            log(f"👂 [{len(audio) / SAMPLE_RATE:.1f}s audio, {dt:.2f}s stt] {shown}")
+                self._process(pcm)
+            finally:
+                with self._lock:
+                    self._pending -= 1
+
+    def _process(self, pcm: bytes) -> None:
+        audio = pcm16_to_float32(pcm)
+        if rms(audio) < self.cfg.audio.min_rms:
+            return
+        t0 = time.time()
+        try:
+            text = self.transcriber.transcribe(audio)
+        except Exception as e:  # keep the daemon alive on a bad utterance
+            log(f"✗ transcription failed: {e}")
+            return
+        dt = time.time() - t0
+        if not text:
+            return
+        shown = text if self.cfg.ui.log_transcripts else "(hidden)"
+        log(f"👂 [{len(audio) / SAMPLE_RATE:.1f}s audio, {dt:.2f}s stt] {shown}")
+        with self._lock:
+            # The auto-send pause is measured from when the text appears, so you always get
+            # the full window to say "cancel" after seeing it.
             self._apply(self.dictation.feed(text, now=time.time()))
+
+    def _auto_send_tick(self, in_speech: bool) -> None:
+        """Submit pending text after a pause, but never while someone is speaking or transcribing."""
+        if in_speech or self.cfg.keywords.auto_send_s <= 0:
+            return
+        with self._lock:
+            if self._pending == 0:
+                self._apply(self.dictation.tick(time.time()))
 
     # -- main loop -------------------------------------------------------
     def run(self) -> int:
@@ -151,7 +171,7 @@ class Daemon:
         )
         mode = "dry-run (no typing)" if self.dry_run else type(self.injector).__name__
         k = self.cfg.keywords
-        log(f"ready. output={mode} wake={k.wake[:2]} send={k.send[:2]} (SIGUSR1 / `voice-claude toggle` mutes)")
+        log(f"ready. output={mode} wake={k.wake[:2]} send={k.send[:2]} auto_send={k.auto_send_s}s (SIGUSR1 / `voice-claude toggle` mutes)")
         if self.injector and type(self.injector).__name__ == "PasteInjector":
             from .injector import accessibility_trusted
 
@@ -171,14 +191,19 @@ class Daemon:
                     stream.start()
                     continue
                 try:
-                    chunk = raw.get(timeout=0.5)
+                    chunk = raw.get(timeout=0.25)
                 except queue.Empty:
+                    self._auto_send_tick(seg.in_speech)
                     continue
                 if len(chunk) != CHUNK_BYTES:
                     continue
                 utt = seg.feed(chunk, vad(chunk))
                 if utt:
+                    with self._lock:
+                        self._pending += 1
                     self._utterances.put(utt)
+                if raw.empty():
+                    self._auto_send_tick(seg.in_speech)
         except KeyboardInterrupt:
             pass
         finally:

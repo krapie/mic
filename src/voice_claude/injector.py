@@ -78,9 +78,12 @@ def press_combo(kb, combo: str) -> None:
     mods = {"ctrl": Key.ctrl, "alt": Key.alt, "cmd": Key.cmd, "shift": Key.shift}
     parts = combo.lower().split("+")
     held = [mods[m] for m in parts[:-1]]
+    name = parts[-1]
+    # Named keys ("backspace", "enter", "esc", ...) map to pynput Keys; single characters pass through.
+    key = getattr(Key, {"esc": "esc", "return": "enter"}.get(name, name), name) if len(name) > 1 else name
     with kb.pressed(*held):
-        kb.press(parts[-1])
-        kb.release(parts[-1])
+        kb.press(key)
+        kb.release(key)
 
 
 class PasteInjector:

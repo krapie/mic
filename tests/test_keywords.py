@@ -105,3 +105,41 @@ def test_always_on_mode_types_everything():
 def test_punctuation_only_utterance_ignored():
     d = Dictation(KeywordConfig(wake_required=False))
     assert d.feed("...", now=1.0) == []
+
+
+def test_auto_send_after_pause():
+    d = Dictation(KeywordConfig(auto_send_s=3.0))
+    d.feed("Hey Claude, fix the bug", now=10.0)
+    assert d.tick(12.0) == []  # still inside the window
+    acts = d.tick(13.1)
+    assert [(a.kind, a.text) for a in acts] == [("submit", "auto")]
+    assert d.tick(20.0) == []  # nothing left to send
+    assert d.feed("random talk", now=21.0) == []  # back to idle
+
+
+def test_continued_speech_postpones_auto_send():
+    d = Dictation(KeywordConfig(auto_send_s=3.0))
+    d.feed("Hey Claude, fix the bug", now=10.0)
+    d.feed("and add a test", now=12.5)
+    assert d.tick(14.0) == []
+    assert d.tick(15.6)[0].kind == "submit"
+
+
+def test_cancel_discards_and_prevents_auto_send():
+    d = Dictation(KeywordConfig(auto_send_s=3.0))
+    d.feed("Hey Claude, delete everything", now=10.0)
+    assert [a.kind for a in d.feed("discard that", now=11.5)] == ["clear"]
+    assert d.tick(30.0) == []
+
+
+def test_auto_send_disabled():
+    d = Dictation(KeywordConfig(auto_send_s=0))
+    d.feed("Hey Claude, fix the bug", now=10.0)
+    assert d.tick(100.0) == []
+
+
+def test_never_mind_variants_clear():
+    for phrase in ("never mind", "nevermind", "discard", "delete that"):
+        d = Dictation(KeywordConfig())
+        d.feed("Hey Claude, something", now=1.0)
+        assert [a.kind for a in d.feed(phrase, now=2.0)] == ["clear"], phrase

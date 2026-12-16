@@ -48,12 +48,20 @@ class KeywordConfig:
     # Said at the END of an utterance: strips the keyword and presses Enter.
     send: list[str] = field(default_factory=lambda: ["send", "send it"])
     # Only when it is the whole utterance: clears the input line.
-    cancel: list[str] = field(default_factory=lambda: ["cancel", "cancel that", "scratch that"])
+    cancel: list[str] = field(
+        default_factory=lambda: [
+            "cancel", "cancel that", "scratch that", "discard", "discard that",
+            "never mind", "nevermind", "delete that",
+        ]
+    )
     # Only when it is the whole utterance: stops listening until toggled back on.
     mute: list[str] = field(default_factory=lambda: ["mute", "mute mic"])
     # "trailing": keyword may end a sentence. "own_utterance": keyword must be said alone
     # (after a pause), which is safer against accidental sends.
     send_mode: str = "trailing"
+    # Press Enter this many seconds after the last utterance ended (0 = off, only "send" submits).
+    # Say "cancel" / "discard" inside this window to throw the pending text away instead.
+    auto_send_s: float = 3.0
     # Seconds of inactivity before ACTIVE falls back to IDLE (wake_required only).
     active_timeout_s: float = 20.0
 
