@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.0
+## 0.5.3
 
 - Esc force stops mic while it is hearing, transcribing or about to send.
 

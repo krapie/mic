@@ -2,7 +2,7 @@
   "name": "mic-voice",
   "displayName": "mic: voice dictation for Claude Code",
   "description": "Runs the mic voice daemon from VS Code: status bar, mute and cancel commands, and focus handling for the Claude Code input.",
-  "version": "0.6.0",
+  "version": "0.5.3",
   "publisher": "krapie",
   "license": "MIT",
   "engines": {
