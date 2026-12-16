@@ -2,6 +2,10 @@
 
 Notable changes to the daemon and the VS Code extension. Versions follow the extension's tags.
 
+## 0.5.4
+
+- The VS Code extension runs on your own machine in Remote-SSH windows.
+
 ## 0.5.3
 
 - "Hey Claude, stop" interrupts Claude Code. Korean phrases for mute and stop.

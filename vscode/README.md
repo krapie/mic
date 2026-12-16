@@ -14,6 +14,8 @@ cd ~/Downloads/mic && uv sync && cp config.example.toml config.toml
 Requires an Apple Silicon Mac, [uv](https://docs.astral.sh/uv/) and the Claude Code extension. If you
 clone it elsewhere, set `mic.projectPath`.
 
+In Remote-SSH windows everything runs on your Mac. Nothing is installed on the server.
+
 ## Features
 
 - Status bar: waiting, hearing, transcribing, heard, sending countdown, muted.

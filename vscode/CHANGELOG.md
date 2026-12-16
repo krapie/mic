@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.4
+
+- Works in Remote-SSH windows: the extension runs on your machine, where the microphone is.
+
 ## 0.5.3
 
 - Esc force stops mic while it is hearing, transcribing or about to send.

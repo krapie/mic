@@ -21,7 +21,7 @@ microphone is never left open after VS Code dies.
 Set the new `version` in `vscode/package.json`, commit, then push a matching tag:
 
 ```bash
-git tag v0.5.3 && git push origin v0.5.3
+git tag v0.5.4 && git push origin v0.5.4
 ```
 
 `.github/workflows/release.yml` tests and packages the extension and attaches the `.vsix` to a GitHub
