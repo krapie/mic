@@ -1,0 +1,138 @@
+import time
+import io
+import json
+
+from mic.config import Config
+from mic.daemon import EVENT_PREFIX, Daemon
+from mic.keywords import Action
+
+
+def make(monkeypatch, capsys=None):
+    cfg = Config()
+    cfg.output.pre_inject_s = 0
+    return Daemon(cfg, dry_run=True, events=True)
+
+
+def events(out: str):
+    return [json.loads(line[len(EVENT_PREFIX):]) for line in out.splitlines() if line.startswith(EVENT_PREFIX)]
+
+
+def test_typed_and_submitted_events(capsys):
+    d = make(None)
+    d._apply([Action("type", "fix the bug"), Action("submit", "auto")])
+    evs = events(capsys.readouterr().out)
+    assert evs[0]["event"] == "typed" and evs[0]["text"] == "fix the bug" and evs[0]["pending_s"] == 3.0
+    assert evs[1] == {"event": "submitted", "auto": True}
+
+
+def test_mute_commands_emit_state(capsys):
+    d = make(None)
+    d.handle_control("mute")
+    d.handle_control("mute")  # already muted: no second event
+    d.handle_control("unmute")
+    states = [e for e in events(capsys.readouterr().out) if e["event"] == "state"]
+    assert [e["muted"] for e in states] == [True, False]
+
+
+def test_cancel_and_send_only_with_pending_text(capsys):
+    d = make(None)
+    d.handle_control("cancel")
+    d.handle_control("send")
+    assert [e for e in events(capsys.readouterr().out) if e["event"] in ("cleared", "submitted")] == []
+    d.dictation.buffer_nonempty = True
+    d.handle_control("cancel")
+    assert d.dictation.buffer_nonempty is False
+    d.dictation.buffer_nonempty = True
+    d.handle_control("send")
+    got = [e["event"] for e in events(capsys.readouterr().out) if e["event"] in ("cleared", "submitted")]
+    assert got == ["cleared", "submitted"]
+
+
+def test_unfocused_window_blocks_injection(capsys):
+    class Boom:
+        def type(self, text):
+            raise AssertionError("must not type into an unfocused window")
+
+    d = make(None)
+    d.injector = Boom()
+    d.handle_control("window 0")
+    d._apply([Action("type", "hello")])
+    evs = events(capsys.readouterr().out)
+    assert not any(e["event"] == "error" for e in evs)  # silent: no error event, no beep
+    assert d.dictation.buffer_nonempty is False
+
+
+def test_unfocused_window_skips_transcription():
+    class NoStt:
+        def transcribe(self, audio):
+            raise AssertionError("must not transcribe while the window is unfocused")
+
+    d = make(None)
+    d.transcriber = NoStt()
+    d.handle_control("window 0")
+    d._process(b"\x01\x00" * 16000)
+
+
+def test_focused_window_asks_controller_to_focus_input(capsys):
+    typed = []
+
+    class Rec:
+        def type(self, text):
+            typed.append(text)
+
+    d = make(None)
+    d.injector = Rec()
+    d.handle_control("window 1")
+    d._apply([Action("type", "hi")])
+    names = [e["event"] for e in events(capsys.readouterr().out)]
+    assert names[:2] == ["inject", "typed"] and typed == ["hi"]
+
+
+def test_second_daemon_exits_when_lock_is_held(tmp_path, monkeypatch, capsys):
+    import fcntl
+
+    import mic.daemon as dm
+
+    monkeypatch.setattr(dm, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(dm, "PID_FILE", tmp_path / "daemon.pid")
+    held = open(tmp_path / "daemon.lock", "w")
+    fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    d = dm.Daemon(Config(), dry_run=True, events=True)
+    assert d.run() == dm.ALREADY_RUNNING
+    assert any(e["event"] == "already_running" for e in events(capsys.readouterr().out))
+
+
+def test_command_emits_event_and_next_window_presses_keys(capsys):
+    pressed = []
+
+    class Rec:
+        def press(self, combo):
+            pressed.append(combo)
+
+    d = make(None)
+    d.injector = Rec()
+    d.handle_control("window 1")
+    d._apply([Action("command", "next_session"), Action("command", "next_window")])
+    evs = [e for e in events(capsys.readouterr().out) if e["event"] == "command"]
+    assert [e["name"] for e in evs] == ["next_session", "next_window"]
+    assert pressed == ["cmd+`"]
+
+
+def test_learns_from_continuations_and_cut_offs_only():
+    from mic.pauses import Tuner
+
+    d = make(None)
+    d.tuner = Tuner(3.0, 0.7)
+    said = iter(["Hey Claude, fix the", "bug in the parser", "and add a test", "Hey Claude, thanks"])
+    d.transcriber.transcribe = lambda audio: next(said)
+    loud = b"\x00\x20" * 16000
+    now = time.time() - 6  # so the earlier speech really is in the past
+    d._process(loud, now, now + 1)
+    d._process(loud, now + 3, now + 4)  # continued after 2s
+    assert d.tuner.gaps == [2.0]
+    d._apply([Action("submit", "auto")])
+    d._process(loud, time.time() + 1, time.time() + 2)  # resumed without a wake phrase: cut off
+    assert len(d.tuner.gaps) == 2
+    d._apply([Action("submit", "auto")])
+    d._process(loud, time.time() + 1, time.time() + 2)  # a new request is not a cut-off
+    assert len(d.tuner.gaps) == 2

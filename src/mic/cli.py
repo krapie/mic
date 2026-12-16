@@ -26,7 +26,7 @@ def _load_audio(path: str) -> np.ndarray:
 def cmd_run(args, cfg) -> int:
     from .daemon import Daemon
 
-    return Daemon(cfg, dry_run=args.dry_run).run()
+    return Daemon(cfg, dry_run=args.dry_run, events=args.events).run()
 
 
 def cmd_devices(args, cfg) -> int:
@@ -203,6 +203,8 @@ def main(argv: list[str] | None = None) -> int:
 
     r = sub.add_parser("run", help="start the always-on listener")
     r.add_argument("--dry-run", action="store_true", help="transcribe and show actions, but type nothing")
+    r.add_argument("--events", action="store_true",
+                   help="controller mode: JSON events on stdout (prefix '@@mic '), commands on stdin")
     r.set_defaults(fn=cmd_run)
     sub.add_parser("devices", help="list audio devices").set_defaults(fn=cmd_devices)
     t = sub.add_parser("transcribe", help="transcribe audio files with the configured model")

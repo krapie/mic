@@ -11,6 +11,8 @@ _PUNCT = re.compile(r"[^\w\s]", re.UNICODE)
 # Korean particles Whisper often glues onto a name: "클로드야", "클로드님", and
 # "클로드 이 함수" misheard as "클로드의 함수" (the particle is dropped from the prompt).
 _WAKE_SUFFIXES = {"야", "아", "님", "씨", "의", "이"}
+# What may follow a Korean editor command: "이전 세션으로 가 줘" (spaces removed before matching).
+_COMMAND_TAIL = re.compile(r"(으?로)?(가|이동|전환|바꿔|열어)?(해)?(줘|주세요)?")
 
 
 def norm_token(tok: str) -> str:
@@ -46,6 +48,13 @@ class Dictation:
         self._send = by_len(cfg.send)
         self._cancel = by_len(cfg.cancel)
         self._mute = by_len(cfg.mute)
+        self._unmute = by_len(cfg.unmute)
+        self.soft_muted = False
+        self.commands_enabled = False  # set when a controller (VS Code extension) can run them
+        self._commands = [
+            (name, by_len(getattr(cfg, name)))
+            for name in ("next_session", "previous_session", "new_session", "next_window")
+        ]
 
     # -- helpers ---------------------------------------------------------
     @staticmethod
@@ -74,6 +83,18 @@ class Dictation:
     def _equals(toks: list[str], phrases) -> bool:
         return any(toks == p for p in phrases)
 
+    @staticmethod
+    def _is_command(toks: list[str], phrases) -> bool:
+        """Like _equals, but Korean spacing is loose and a short request ending is allowed."""
+        said = "".join(toks)
+        for phrase in phrases:
+            want = "".join(phrase)
+            if toks == phrase or (
+                not want.isascii() and said.startswith(want) and _COMMAND_TAIL.fullmatch(said[len(want):])
+            ):
+                return True
+        return False
+
     def _trailing(self, toks: list[str]) -> int:
         """Length of the send phrase ending the utterance, or 0."""
         for phrase in self._send:
@@ -91,6 +112,14 @@ class Dictation:
         self.buffer_nonempty = True
         return Action("type", out)
 
+    def continues_sentence(self, text: str) -> bool:
+        """Speech that is neither addressed to us nor a control phrase."""
+        pairs = self._pairs(text)
+        if not pairs or self._strip_wake(pairs)[0]:
+            return False
+        toks = [n for _, n in pairs]
+        return not any(self._equals(toks, p) for p in (self._send, self._cancel, self._mute, self._unmute))
+
     # -- main entry ------------------------------------------------------
     def feed(self, text: str, now: float = 0.0) -> list[Action]:
         pairs = self._pairs(text)
@@ -103,6 +132,14 @@ class Dictation:
             and now - self._last_activity > self.cfg.active_timeout_s
         ):
             self.active = False
+
+        if self.soft_muted:
+            # Ignore everything except "<wake> mic on". The wake phrase is always required here.
+            matched, rest = self._strip_wake(pairs)
+            if matched and self._equals([n for _, n in rest], self._unmute):
+                self.soft_muted = False
+                return [Action("unmute")]
+            return []
 
         actions: list[Action] = []
         matched, rest = self._strip_wake(pairs)
@@ -124,12 +161,24 @@ class Dictation:
             return actions  # wake phrase alone
 
         if self._equals(toks, self._mute):
-            actions.append(Action("mute"))
+            soft = self.cfg.mute_mode == "soft"
+            self.soft_muted = soft
+            actions.append(Action("mute", "soft" if soft else ""))
             return actions
         if self._equals(toks, self._cancel):
             self.buffer_nonempty = False
             actions.append(Action("clear"))
             return actions
+
+        if self.commands_enabled:
+            bare = toks[1:] if toks[:1] == ["please"] else toks
+            bare = bare[:-1] if bare[-1:] == ["please"] else bare
+            for name, phrases in self._commands:
+                if self._is_command(bare, phrases):
+                    # Leave unsent text where it is: it must not be submitted into another session.
+                    self.buffer_nonempty = False
+                    actions.append(Action("command", name))
+                    return actions
 
         k = self._trailing(toks)
         if k and (self.cfg.send_mode != "own_utterance" or k == len(toks)):

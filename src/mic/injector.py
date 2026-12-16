@@ -130,6 +130,10 @@ class PasteInjector:
         if saved is not None:
             _pbcopy(saved)
 
+    def press(self, combo: str) -> None:
+        self._guard()
+        press_combo(self._kb(), combo)
+
     def submit(self) -> None:
         from pynput.keyboard import Key
 

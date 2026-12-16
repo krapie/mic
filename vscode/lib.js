@@ -1,0 +1,102 @@
+'use strict';
+// Pure helpers, kept free of the vscode module so `node --test` can run them.
+
+const PREFIX = '@@mic ';
+
+/** Parse one daemon stdout line. Returns the event object, or null for plain log lines. */
+function parseLine(line) {
+  if (!line.startsWith(PREFIX)) return null;
+  try {
+    const obj = JSON.parse(line.slice(PREFIX.length));
+    return obj && typeof obj.event === 'string' ? obj : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Split a streamed chunk into complete lines, keeping the unfinished tail. */
+function splitLines(buffer, chunk) {
+  const parts = (buffer + chunk).split('\n');
+  const rest = parts.pop();
+  return { lines: parts.map((l) => l.replace(/\r$/, '')), rest };
+}
+
+/** Status bar text for a state: { running, ready, muted, soft, pendingLeft (seconds or null), error }. */
+function statusFor(s) {
+  if (s.other) {
+    return {
+      text: '$(mic) mic (shared)',
+      tooltip: 'The daemon runs in another window; speech goes to whichever window is focused. Click to mute or unmute.',
+      warn: false,
+    };
+  }
+  if (!s.running) return { text: '$(circle-slash) mic off', tooltip: 'mic daemon is not running. Click to start.', warn: false };
+  if (!s.ready) return { text: '$(sync~spin) mic starting', tooltip: 'Loading the speech model...', warn: false };
+  if (s.muted) {
+    return {
+      text: '$(mute) mic muted',
+      tooltip: s.soft ? 'Soft mute: say "Hey Claude, mic on" or click to listen again.' : 'Microphone is off. Click to turn it on.',
+      warn: true,
+    };
+  }
+  if (s.pendingLeft != null) {
+    return {
+      text: `$(clock) sending in ${Math.max(0, Math.ceil(s.pendingLeft))}s`,
+      tooltip: 'Click to discard the text before it is sent.',
+      warn: true,
+    };
+  }
+  return { text: '$(mic) mic', tooltip: 'Listening for "Hey Claude". Click to mute.', warn: false };
+}
+
+/** What a click on the status bar should do for a state. */
+function clickAction(s) {
+  if (s.other) return 'toggle';
+  if (!s.running) return 'start';
+  if (s.pendingLeft != null) return 'cancel';
+  return 'toggle';
+}
+
+// Handled by this extension (see stepSession), so they can be relayed to the focused window.
+const SESSION_COMMANDS = {
+  next_session: 'mic.nextSession',
+  previous_session: 'mic.previousSession',
+  new_session: 'claude-vscode.newConversation',
+};
+
+/**
+ * Which Claude Code tab is `step` places to the right of the current one, wrapping around.
+ * groups: [{ viewColumn, isActive, tabs: [{ isClaude, isActive }] }] in editor order.
+ * Returns { viewColumn, index } or null when there is no other Claude tab to go to.
+ */
+function pickTab(groups, step) {
+  const claude = [];
+  let current = -1;
+  for (const group of groups) {
+    group.tabs.forEach((tab, index) => {
+      if (!tab.isClaude) return;
+      // The visible chat of the active group; else any visible chat.
+      if (tab.isActive && (group.isActive || current < 0)) current = claude.length;
+      claude.push({ viewColumn: group.viewColumn, index });
+    });
+  }
+  if (current < 0) return claude[step > 0 ? 0 : claude.length - 1] || null;
+  if (claude.length < 2) return null;
+  return claude[(current + step + claude.length) % claude.length];
+}
+
+/**
+ * What a window should write to the shared focus file when its focus changes, or null for "leave it".
+ * A blurred window only clears the entry if it still names itself: another window may have claimed it.
+ */
+function focusUpdate(current, self, focused) {
+  if (focused) return { window: self };
+  return current && current.window === self ? { window: null } : null;
+}
+
+/** Expand a leading ~ to the home directory. */
+function expandHome(p, home) {
+  return p === '~' ? home : p.startsWith('~/') ? home + p.slice(1) : p;
+}
+
+module.exports = { pickTab, SESSION_COMMANDS, focusUpdate, PREFIX, parseLine, splitLines, statusFor, clickAction, expandHome };

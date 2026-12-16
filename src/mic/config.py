@@ -55,13 +55,26 @@ class KeywordConfig:
         ]
     )
     # Only when it is the whole utterance: stops listening until toggled back on.
-    mute: list[str] = field(default_factory=lambda: ["mute", "mute mic"])
+    mute: list[str] = field(default_factory=lambda: ["mute", "mute mic", "mic off", "stop listening"])
+    # Only heard in "soft" mute mode, and only after the wake phrase.
+    unmute: list[str] = field(default_factory=lambda: ["mic on", "unmute", "unmute mic", "start listening", "wake up"])
+    # Editor commands (VS Code extension only). Whole utterance, never typed as text.
+    next_session: list[str] = field(default_factory=lambda: ["next session", "다음 세션"])
+    previous_session: list[str] = field(default_factory=lambda: ["previous session", "last session", "이전 세션"])
+    new_session: list[str] = field(default_factory=lambda: ["new session", "새 세션", "새로운 세션"])
+    next_window: list[str] = field(default_factory=lambda: ["next window", "switch window", "다음 창", "창 전환"])
+    # "hard": the microphone stream is stopped (true mute); turn it back on from the editor,
+    # the status bar or `mic toggle`. "soft": the mic stays open but everything is ignored and
+    # not logged except "Hey Claude, mic on".
+    mute_mode: str = "hard"
     # "trailing": keyword may end a sentence. "own_utterance": keyword must be said alone
     # (after a pause), which is safer against accidental sends.
     send_mode: str = "trailing"
     # Press Enter this many seconds after the last utterance ended (0 = off, only "send" submits).
     # Say "cancel" / "discard" inside this window to throw the pending text away instead.
     auto_send_s: float = 3.0
+    # Learn auto_send_s from your own pauses; the value above is only the starting point.
+    auto_send_adaptive: bool = True
     # Seconds of inactivity before ACTIVE falls back to IDLE (wake_required only).
     active_timeout_s: float = 20.0
 
@@ -85,6 +98,8 @@ class OutputConfig:
     clear_keys: list[str] = field(default_factory=lambda: ["ctrl+u"])
     restore_clipboard: bool = True
     submit_delay_s: float = 0.15
+    # Events mode only: pause after asking the controller to focus the Claude input.
+    pre_inject_s: float = 0.3
 
 
 @dataclass

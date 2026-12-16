@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import fcntl
+import json
 import os
 import queue
 import signal
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -14,11 +17,14 @@ import numpy as np
 
 from .config import Config
 from .injector import InjectError, make_injector
-from .keywords import Dictation
+from .keywords import Action, Dictation
+from .pauses import RESUME_AFTER_SEND_S, Tuner
 from .segmenter import CHUNK_BYTES, CHUNK_SAMPLES, SAMPLE_RATE, Segmenter
 from .stt import Transcriber, pcm16_to_float32, rms
 
-STATE_DIR = Path.home() / ".cache" / "mic"
+STATE_DIR = Path(os.environ.get("MIC_STATE_DIR") or Path.home() / ".cache" / "mic")
+ALREADY_RUNNING = 75  # exit code: another mic daemon holds the lock
+EVENT_PREFIX = "@@mic "  # events mode: one JSON object per stdout line after this prefix
 PID_FILE = STATE_DIR / "daemon.pid"
 
 _SOUNDS = {
@@ -41,20 +47,83 @@ def resolve_device(spec: str):
     return int(spec) if spec.isdigit() else spec
 
 
+class WindowNotFocused(InjectError):
+    """The editor window is not focused. Expected and harmless, so it makes no noise."""
+
+
 class Daemon:
-    def __init__(self, cfg: Config, dry_run: bool = False):
+    def __init__(self, cfg: Config, dry_run: bool = False, events: bool = False):
         self.cfg = cfg
         self.dry_run = dry_run
+        self.events = events
+        # Events mode: a controller (the VS Code extension) reads events on stdout and sends
+        # commands on stdin. It focuses the Claude input itself, so the key-based focus hack is off.
+        self._window_focused: bool | None = None
+        self._emit_lock = threading.Lock()
+        if events:
+            cfg.output.focus_keys = []
         self.dictation = Dictation(cfg.keywords)
+        self.dictation.commands_enabled = events
         self.transcriber = Transcriber(cfg.stt)
         self.injector = None if dry_run else make_injector(cfg.output)
         self.muted = threading.Event()
         self._unmuted = threading.Event()
         self._unmuted.set()
-        self._utterances: queue.Queue[bytes | None] = queue.Queue()
+        # (audio, speech start, speech end)
+        self._utterances: queue.Queue[tuple[bytes, float, float] | None] = queue.Queue()
+        self.tuner: Tuner | None = None  # created in run(), where its state file is known
+        self._prev_end: float | None = None  # when the previous utterance stopped
+        self._auto_sent_at: float | None = None
         self._pending = 0  # utterances queued or being transcribed
         self._lock = threading.Lock()  # guards dictation state, counters and the injector
         self._stop = threading.Event()
+
+    # -- events and control (VS Code extension) --------------------------
+    def emit(self, event: str, **data) -> None:
+        if not self.events:
+            return
+        with self._emit_lock:
+            print(EVENT_PREFIX + json.dumps({"event": event, **data}, ensure_ascii=False), flush=True)
+
+    def _before_inject(self) -> None:
+        """Events mode: refuse when the editor window is not focused, and let the controller
+        focus the Claude input before we type."""
+        if not self.events:
+            return
+        if self._window_focused is False:
+            raise WindowNotFocused("VS Code is not the focused window; nothing was typed")
+        self.emit("inject")
+        time.sleep(self.cfg.output.pre_inject_s)
+
+    def handle_control(self, line: str) -> None:
+        cmd, _, arg = line.strip().partition(" ")
+        if cmd == "mute" and not self.muted.is_set():
+            self.toggle_mute()
+        elif cmd == "unmute" and self.muted.is_set():
+            self.toggle_mute()
+        elif cmd == "toggle":
+            self.toggle_mute()
+        elif cmd == "window":
+            self._window_focused = arg.strip() == "1"
+        elif cmd == "cancel":
+            with self._lock:
+                if self.dictation.buffer_nonempty:
+                    self.dictation.buffer_nonempty = False
+                    self._apply([Action("clear")])
+        elif cmd == "send":
+            with self._lock:
+                if self.dictation.buffer_nonempty:
+                    self.dictation.buffer_nonempty = False
+                    if self.cfg.keywords.wake_required:
+                        self.dictation.active = False
+                    self._apply([Action("submit")])
+        elif cmd == "quit":
+            self._stop.set()
+
+    def _control_loop(self) -> None:
+        for line in sys.stdin:
+            self.handle_control(line)
+        self._stop.set()  # stdin closed: the controller is gone, do not linger with an open mic
 
     # -- feedback --------------------------------------------------------
     def _sound(self, name: str) -> None:
@@ -63,16 +132,24 @@ class Daemon:
             subprocess.Popen(["afplay", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def toggle_mute(self, *_args) -> None:
+        if self.dictation.soft_muted:  # soft mute: toggling means "listen again"
+            self.dictation.soft_muted = False
+            log("🎙  unmuted (soft mute off)")
+            self._sound("unmute")
+            self.emit("state", muted=False)
+            return
         if self.muted.is_set():
             self.muted.clear()
             self._unmuted.set()
             log("🎙  unmuted")
             self._sound("unmute")
+            self.emit("state", muted=False)
         else:
             self.muted.set()
             self._unmuted.clear()
             log("🔇 muted (microphone stream stopped)")
             self._sound("mute")
+            self.emit("state", muted=True)
 
     # -- actions ---------------------------------------------------------
     def _apply(self, actions) -> None:
@@ -80,41 +157,83 @@ class Daemon:
             try:
                 if a.kind == "wake":
                     self._sound("wake")
+                    self.emit("wake")
                 elif a.kind == "mute":
-                    if not self.muted.is_set():
+                    if a.text == "soft":
+                        log("🔇 soft-muted: only 'Hey Claude, mic on' is heard now")
+                        self._sound("mute")
+                        self.emit("state", muted=True, soft=True)
+                    elif not self.muted.is_set():
                         self.toggle_mute()
+                elif a.kind == "command":
+                    log(f"⚙  {a.text.replace('_', ' ')}")
+                    if a.text == "next_window":
+                        if self._window_focused is False:
+                            raise WindowNotFocused("VS Code is not the focused window")
+                        if self.injector:
+                            self.injector.press("cmd+`")
+                    self.emit("command", name=a.text)
+                elif a.kind == "unmute":
+                    log("🎙  unmuted by voice")
+                    self._sound("unmute")
+                    self.emit("state", muted=False)
                 elif a.kind == "type":
                     log(f"⌨  type: {a.text!r}" if self.cfg.ui.log_transcripts else "⌨  type")
                     if self.injector:
+                        self._before_inject()
                         self.injector.type(a.text)
+                    self.emit("typed", text=a.text if self.cfg.ui.log_transcripts else "",
+                              pending_s=self.cfg.keywords.auto_send_s)
                 elif a.kind == "submit":
                     log("↵  submit (auto, after pause)" if a.text == "auto" else "↵  submit")
                     self._sound("submit")
                     if self.injector:
+                        self._before_inject()
                         self.injector.submit()
+                    self._auto_sent_at = time.time() if a.text == "auto" else None
+                    self.emit("submitted", auto=a.text == "auto")
                 elif a.kind == "clear":
                     log("⌫  clear input")
                     self._sound("clear")
                     if self.injector:
+                        self._before_inject()
                         self.injector.clear(self.cfg.output.clear_keys)
+                    self.emit("cleared")
             except InjectError as e:
                 self.dictation.buffer_nonempty = False  # nothing was delivered
                 log(f"✗ {e}")
-                self._sound("error")
+                if not isinstance(e, WindowNotFocused):
+                    self._sound("error")
+                    self.emit("error", message=str(e))
 
     # -- STT worker ------------------------------------------------------
     def _worker(self) -> None:
         while True:
-            pcm = self._utterances.get()
-            if pcm is None:
+            item = self._utterances.get()
+            if item is None:
                 return
             try:
-                self._process(pcm)
+                self._process(*item)
             finally:
                 with self._lock:
                     self._pending -= 1
 
-    def _process(self, pcm: bytes) -> None:
+    def _learn(self, gap: float, cut_off: bool = False) -> None:
+        if not self.tuner:
+            return
+        changed = self.tuner.observe(gap)
+        wait, n, done = self.tuner.wait_s, len(self.tuner.gaps), self.tuner.converged
+        self.cfg.keywords.auto_send_s = wait
+        if cut_off:
+            log(f"⏱  sent too early: you resumed after {gap:.1f}s")
+        if changed:
+            log(f"⏱  auto-send wait -> {wait:.2f}s ({n} pauses{', converged' if done else ''})")
+            self.emit("tuned", auto_send_s=wait, samples=n, converged=done)
+
+    def _process(self, pcm: bytes, start: float | None = None, end: float | None = None) -> None:
+        if self.events and self._window_focused is False:
+            self._prev_end = self._auto_sent_at = None
+            return  # editor not focused: nothing could be typed anyway, so do not even transcribe
         audio = pcm16_to_float32(pcm)
         if rms(audio) < self.cfg.audio.min_rms:
             return
@@ -125,14 +244,32 @@ class Daemon:
             log(f"✗ transcription failed: {e}")
             return
         dt = time.time() - t0
+        if self.tuner:
+            self.tuner.stt_time(dt)
         if not text:
+            return
+        if self.dictation.soft_muted:  # keep what was said out of the log and the events
+            with self._lock:
+                self._apply(self.dictation.feed(text, now=time.time()))
             return
         shown = text if self.cfg.ui.log_transcripts else "(hidden)"
         log(f"👂 [{len(audio) / SAMPLE_RATE:.1f}s audio, {dt:.2f}s stt] {shown}")
+        self.emit("heard", text=shown, stt_s=round(dt, 2))
+        gap = None if start is None or self._prev_end is None else start - self._prev_end
+        sent_at, self._auto_sent_at = self._auto_sent_at, None
+        cut_off = (sent_at is not None and start is not None and start - sent_at <= RESUME_AFTER_SEND_S
+                   and self.dictation.continues_sentence(text))
+        self._prev_end = end
         with self._lock:
             # The auto-send pause is measured from when the text appears, so you always get
             # the full window to say "cancel" after seeing it.
-            self._apply(self.dictation.feed(text, now=time.time()))
+            pending = self.dictation.buffer_nonempty
+            actions = self.dictation.feed(text, now=time.time())
+            # A pause counts only when this utterance added to text that was still waiting.
+            continued = pending and any(a.kind == "type" for a in actions)
+            if gap is not None and (continued or cut_off):
+                self._learn(gap, cut_off)
+            self._apply(actions)
 
     def _auto_send_tick(self, in_speech: bool) -> None:
         """Submit pending text after a pause, but never while someone is speaking or transcribing."""
@@ -148,7 +285,19 @@ class Daemon:
         from pysilero_vad import SileroVoiceActivityDetector
 
         STATE_DIR.mkdir(parents=True, exist_ok=True)
+        # One daemon per user: two open microphones would both type into the same chat.
+        self._lock_fh = open(STATE_DIR / "daemon.lock", "w")
+        try:
+            fcntl.flock(self._lock_fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            log("✗ another mic daemon is already running; exiting")
+            self.emit("already_running")
+            return ALREADY_RUNNING
         PID_FILE.write_text(str(os.getpid()))
+        k = self.cfg.keywords
+        if k.auto_send_adaptive and k.auto_send_s > 0:
+            self.tuner = Tuner(k.auto_send_s, self.cfg.audio.end_silence_ms / 1000, STATE_DIR / "tuning.json")
+            k.auto_send_s = self.tuner.wait_s
         signal.signal(signal.SIGUSR1, self.toggle_mute)
         signal.signal(signal.SIGTERM, lambda *_: self._stop.set())
         self._start_hotkey()
@@ -170,7 +319,6 @@ class Daemon:
             blocksize=CHUNK_SAMPLES, device=resolve_device(a.device), callback=callback,
         )
         mode = "dry-run (no typing)" if self.dry_run else type(self.injector).__name__
-        k = self.cfg.keywords
         log(f"ready. output={mode} wake={k.wake[:2]} send={k.send[:2]} auto_send={k.auto_send_s}s (SIGUSR1 / `mic toggle` mutes)")
         if self.injector and type(self.injector).__name__ == "PasteInjector":
             from .injector import accessibility_trusted
@@ -179,7 +327,11 @@ class Daemon:
                 log("✗ Accessibility permission missing: paste mode cannot press keys. "
                     "Grant it to the app that launched this (System Settings, Privacy & Security, Accessibility).")
         self._sound("unmute")
+        if self.events:
+            threading.Thread(target=self._control_loop, daemon=True).start()
         stream.start()
+        self.emit("ready", muted=False, wake=k.wake[:1], send=k.send[:1], auto_send_s=k.auto_send_s)
+        speech_start = 0.0
         try:
             while not self._stop.is_set():
                 if self.muted.is_set():
@@ -197,11 +349,15 @@ class Daemon:
                     continue
                 if len(chunk) != CHUNK_BYTES:
                     continue
+                was_speaking = seg.in_speech
                 utt = seg.feed(chunk, vad(chunk))
+                if seg.in_speech and not was_speaking:
+                    speech_start = time.time()
                 if utt:
                     with self._lock:
                         self._pending += 1
-                    self._utterances.put(utt)
+                    # The segmenter reports an utterance only after end_silence of quiet.
+                    self._utterances.put((utt, speech_start, time.time() - a.end_silence_ms / 1000))
                 if raw.empty():
                     self._auto_send_tick(seg.in_speech)
         except KeyboardInterrupt:
@@ -210,7 +366,9 @@ class Daemon:
             stream.stop()
             stream.close()
             self._utterances.put(None)
-            PID_FILE.unlink(missing_ok=True)
+            # Only remove our own entry: another daemon may have written its pid since.
+            if PID_FILE.is_file() and PID_FILE.read_text().strip() == str(os.getpid()):
+                PID_FILE.unlink(missing_ok=True)
             log("stopped")
         return 0
 

@@ -143,3 +143,63 @@ def test_never_mind_variants_clear():
         d = Dictation(KeywordConfig())
         d.feed("Hey Claude, something", now=1.0)
         assert [a.kind for a in d.feed(phrase, now=2.0)] == ["clear"], phrase
+
+
+def test_soft_mute_only_hears_wake_plus_unmute():
+    d = Dictation(KeywordConfig(mute_mode="soft"))
+    out = run(d, "Hey Claude, mic off")
+    assert out == [[("wake",), ("mute", "soft")]]
+    assert run(d, "Hey Claude, fix the bug send", "random talk", "mic on") == [[], [], []]
+    assert run(d, "Hey Claude, mic on") == [[("unmute",)]]
+    assert run(d, "Hey Claude, hello") == [[("wake",), ("type", "hello")]]
+
+
+def test_hard_mute_default_has_no_soft_state():
+    d = Dictation(KeywordConfig())
+    assert run(d, "Hey Claude, mic off") == [[("wake",), ("mute",)]]
+    assert d.soft_muted is False
+
+
+def test_mic_off_aliases_mute():
+    for phrase in ("mic off", "stop listening", "mute"):
+        d = Dictation(KeywordConfig())
+        assert [a.kind for a in d.feed("Hey Claude, " + phrase, now=1.0)][-1] == "mute", phrase
+
+
+def test_editor_commands_need_a_controller():
+    d = Dictation(KeywordConfig())
+    assert run(d, "Hey Claude, next session")[0][-1] == ("type", "next session")
+
+
+def test_editor_commands_whole_utterance_only_and_drop_pending():
+    d = Dictation(KeywordConfig())
+    d.commands_enabled = True
+    out = run(d, "Hey Claude, add a next session button", "previous session")
+    assert out[0][-1] == ("type", "add a next session button")
+    assert out[1] == [("command", "previous_session")]
+    assert d.tick(100.0) == []  # the unsent text is not submitted into the other session
+    for said, name in (("new session", "new_session"), ("next window", "next_window"), ("Next session.", "next_session")):
+        d.reset()
+        assert run(d, "Hey Claude, " + said)[0][-1] == ("command", name)
+
+
+def test_editor_commands_allow_please():
+    d = Dictation(KeywordConfig())
+    d.commands_enabled = True
+    for said in ("previous session please", "Please, previous session."):
+        d.reset()
+        assert run(d, "Hey Claude, " + said)[0][-1] == ("command", "previous_session")
+
+
+def test_korean_editor_commands():
+    d = Dictation(KeywordConfig())
+    d.commands_enabled = True
+    for said, name in (
+        ("이전 세션", "previous_session"), ("이전세션으로 가줘.", "previous_session"),
+        ("다음 세션으로 이동해 줘", "next_session"), ("새 세션 열어줘", "new_session"),
+        ("다음 창", "next_window"), ("창 전환해 줘", "next_window"),
+    ):
+        d.reset()
+        assert run(d, "Hey Claude, " + said)[0][-1] == ("command", name), said
+    d.reset()
+    assert run(d, "Hey Claude, 이전 세션 내용 요약해 줘")[0][-1][0] == "type"

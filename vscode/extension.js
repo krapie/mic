@@ -1,0 +1,343 @@
+'use strict';
+const vscode = require('vscode');
+const { spawn } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { parseLine, splitLines, statusFor, clickAction, expandHome, focusUpdate, SESSION_COMMANDS, pickTab } = require('./lib');
+
+// Windows share one daemon. These files let the focused window receive what the owner's daemon asks for.
+const SHARED = process.env.MIC_STATE_DIR || path.join(os.homedir(), '.cache', 'mic');
+const FOCUS_FILE = path.join(SHARED, 'focus.json'); // which VS Code window has focus
+const RELAY_FILE = path.join(SHARED, 'relay.json'); // owner -> focused window: run a command
+const CONTROL_FILE = path.join(SHARED, 'control.json'); // other window -> owner: daemon command
+
+const HOME = os.homedir();
+
+let output;
+let statusItem;
+let child = null;
+let stopping = false;
+let tickTimer = null;
+let crashTimes = [];
+const ALREADY_RUNNING = 75; // daemon exit code: another daemon holds the lock
+const state = { running: false, ready: false, muted: false, soft: false, other: false, pendingUntil: null };
+
+function cfg() {
+  return vscode.workspace.getConfiguration('mic');
+}
+
+const SELF = `${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
+let lastRelay = null;
+let lastControl = null;
+let lastFocusSent = null;
+
+function readJson(file) {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+function writeJson(file, data) {
+  try {
+    fs.mkdirSync(SHARED, { recursive: true });
+    fs.writeFileSync(`${file}.${SELF}`, JSON.stringify(data));
+    fs.renameSync(`${file}.${SELF}`, file); // atomic: readers never see half a file
+  } catch (e) {
+    output.appendLine(`could not write ${file}: ${e.message}`);
+  }
+}
+
+function claimFocus(focused) {
+  const update = focusUpdate(readJson(FOCUS_FILE), SELF, focused);
+  if (update) writeJson(FOCUS_FILE, update);
+}
+
+function runLocal(command) {
+  Promise.resolve(vscode.commands.executeCommand(command)).catch((e) =>
+    output.appendLine(`could not run ${command}: ${e}`)
+  );
+}
+
+const GROUP_NAMES = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Seventh', 'Eighth'];
+
+/**
+ * Move between Claude Code tabs. With only one (or a sidebar chat), step through that chat's
+ * session history instead. Claude Code lists history newest first, so "previous" is its "next".
+ */
+async function stepSession(step) {
+  const groups = vscode.window.tabGroups.all.map((g) => ({
+    viewColumn: g.viewColumn,
+    isActive: g.isActive,
+    tabs: g.tabs.map((t) => ({
+      isClaude: t.input instanceof vscode.TabInputWebview && t.input.viewType.includes('claudeVSCodePanel'),
+      isActive: t.isActive,
+    })),
+  }));
+  const target = pickTab(groups, step);
+  if (!target) {
+    await vscode.commands.executeCommand(step > 0 ? 'claude-vscode.previousSession' : 'claude-vscode.nextSession');
+    return;
+  }
+  const name = GROUP_NAMES[target.viewColumn - 1];
+  if (name) await vscode.commands.executeCommand(`workbench.action.focus${name}EditorGroup`);
+  await vscode.commands.executeCommand('workbench.action.openEditorAtIndex', target.index);
+  await vscode.commands.executeCommand('claude-vscode.focus');
+}
+
+/** Run a command in whichever VS Code window has focus. */
+function runInFocusedWindow(command) {
+  const focused = readJson(FOCUS_FILE);
+  if (!focused || !focused.window || focused.window === SELF) runLocal(command);
+  else writeJson(RELAY_FILE, { id: `${Date.now()}-${Math.random()}`, target: focused.window, command });
+}
+
+/** Send a daemon command, through the owner window if the daemon is not ours. */
+function control(line) {
+  if (child) send(line);
+  else if (state.other) writeJson(CONTROL_FILE, { id: `${Date.now()}-${Math.random()}`, line });
+}
+
+function daemonAlive() {
+  try {
+    const pid = parseInt(fs.readFileSync(path.join(SHARED, 'daemon.pid'), 'utf8'), 10);
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Every 150ms: tell our daemon whether any editor window is focused, and pick up relayed requests. */
+function sync() {
+  const relay = readJson(RELAY_FILE);
+  if (relay && relay.id !== lastRelay) {
+    lastRelay = relay.id;
+    if (relay.target === SELF) runLocal(relay.command);
+  }
+  if (!child) return;
+  const focus = readJson(FOCUS_FILE);
+  const any = focus && focus.window ? 1 : 0;
+  if (state.ready && any !== lastFocusSent) {
+    lastFocusSent = any;
+    send(`window ${any}`);
+  }
+  const ctl = readJson(CONTROL_FILE);
+  if (ctl && ctl.id !== lastControl) {
+    lastControl = ctl.id;
+    send(ctl.line);
+  }
+}
+
+function render() {
+  const pendingLeft = state.pendingUntil ? (state.pendingUntil - Date.now()) / 1000 : null;
+  const s = statusFor({ ...state, pendingLeft: pendingLeft != null && pendingLeft > 0 ? pendingLeft : null });
+  statusItem.text = s.text;
+  statusItem.tooltip = s.tooltip;
+  statusItem.backgroundColor = s.warn ? new vscode.ThemeColor('statusBarItem.warningBackground') : undefined;
+  statusItem.command = 'mic.statusClick';
+  statusItem.show();
+}
+
+function setPending(seconds) {
+  clearInterval(tickTimer);
+  tickTimer = null;
+  state.pendingUntil = seconds > 0 ? Date.now() + seconds * 1000 : null;
+  if (state.pendingUntil) {
+    tickTimer = setInterval(() => {
+      if (Date.now() >= state.pendingUntil) setPending(0);
+      render();
+    }, 250);
+  }
+  render();
+}
+
+function send(line) {
+  if (child && child.stdin.writable) child.stdin.write(line + '\n');
+}
+
+function findUv() {
+  const configured = cfg().get('uvPath');
+  if (configured) return configured;
+  for (const p of ['/opt/homebrew/bin/uv', path.join(HOME, '.local/bin/uv'), '/usr/local/bin/uv']) {
+    if (fs.existsSync(p)) return p;
+  }
+  return 'uv';
+}
+
+function handleEvent(ev) {
+  switch (ev.event) {
+    case 'ready':
+      state.ready = true;
+      state.other = false;
+      state.muted = !!ev.muted;
+      lastFocusSent = null; // sync() sends the current value
+      render();
+      break;
+    case 'already_running':
+      state.other = true;
+      render();
+      break;
+    case 'state':
+      state.muted = !!ev.muted;
+      state.soft = !!ev.soft;
+      if (state.muted) setPending(0);
+      render();
+      break;
+    case 'inject':
+      if (cfg().get('focusClaudeInput')) runInFocusedWindow('claude-vscode.focus');
+      break;
+    case 'typed':
+      setPending(ev.pending_s || 0);
+      break;
+    case 'command':
+      setPending(0);
+      if (SESSION_COMMANDS[ev.name]) runInFocusedWindow(SESSION_COMMANDS[ev.name]);
+      break;
+    case 'submitted':
+    case 'cleared':
+      setPending(0);
+      break;
+    case 'error':
+      vscode.window.setStatusBarMessage(`mic: ${ev.message}`, 6000);
+      setPending(0);
+      break;
+    default:
+      break; // wake / heard: already in the log
+  }
+}
+
+function start() {
+  if (child) return;
+  const projectDir = path.resolve(expandHome(cfg().get('projectPath'), HOME));
+  if (!fs.existsSync(path.join(projectDir, 'pyproject.toml'))) {
+    vscode.window.showErrorMessage(`mic: no project at ${projectDir}. Set "mic.projectPath" in Settings.`);
+    return;
+  }
+  const args = ['run', '--project', projectDir, 'mic'];
+  const configPath = cfg().get('configPath');
+  if (configPath) args.push('--config', expandHome(configPath, HOME));
+  args.push('run', '--events');
+
+  stopping = false;
+  const env = {
+    ...process.env,
+    PATH: ['/opt/homebrew/bin', path.join(HOME, '.local/bin'), '/usr/local/bin', process.env.PATH || ''].join(':'),
+  };
+  output.appendLine(`$ ${findUv()} ${args.join(' ')}`);
+  child = spawn(findUv(), args, { cwd: projectDir, env, stdio: ['pipe', 'pipe', 'pipe'] });
+  state.running = true;
+  state.ready = false;
+  state.other = false;
+  state.pendingUntil = null;
+  render();
+
+  let buf = '';
+  child.stdout.on('data', (chunk) => {
+    const r = splitLines(buf, chunk.toString('utf8'));
+    buf = r.rest;
+    for (const line of r.lines) {
+      const ev = parseLine(line);
+      if (ev) handleEvent(ev);
+      else if (line.trim()) output.appendLine(line);
+    }
+  });
+  child.stderr.on('data', (chunk) => {
+    const text = chunk.toString('utf8');
+    if (!/Fetching \d+ files|Reconstruction complete|Download complete/.test(text)) output.append(text);
+  });
+  child.on('error', (e) => {
+    output.appendLine(`failed to start: ${e.message}`);
+    vscode.window.showErrorMessage(`mic: could not start (${e.message}). Check "mic.uvPath".`);
+  });
+  child.on('exit', (code, signal) => {
+    output.appendLine(`daemon exited (code ${code}, signal ${signal})`);
+    child = null;
+    state.running = false;
+    state.ready = false;
+    setPending(0);
+    if (code === ALREADY_RUNNING) state.other = true;
+    render();
+    if (stopping || code === ALREADY_RUNNING || !cfg().get('restartOnCrash')) return;
+    const now = Date.now();
+    crashTimes = crashTimes.filter((t) => now - t < 60000);
+    crashTimes.push(now);
+    if (crashTimes.length > 3) {
+      vscode.window
+        .showErrorMessage('mic: the daemon keeps crashing, giving up.', 'Show log')
+        .then((c) => c && output.show());
+      return;
+    }
+    setTimeout(start, 2000);
+  });
+}
+
+function stop() {
+  if (!child) return;
+  stopping = true;
+  const c = child;
+  send('quit');
+  try {
+    c.stdin.end();
+  } catch {
+    /* already closed */
+  }
+  setTimeout(() => {
+    if (c.exitCode === null && c.signalCode === null) c.kill('SIGTERM');
+  }, 1500);
+}
+
+function activate(context) {
+  output = vscode.window.createOutputChannel('mic');
+  statusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
+  context.subscriptions.push(output, statusItem);
+  render();
+
+  const reg = (id, fn) => context.subscriptions.push(vscode.commands.registerCommand(id, fn));
+  reg('mic.start', start);
+  reg('mic.stop', stop);
+  reg('mic.toggleMute', () => control('toggle'));
+  reg('mic.nextSession', () => stepSession(1));
+  reg('mic.previousSession', () => stepSession(-1));
+  reg('mic.mute', () => control('mute'));
+  reg('mic.unmute', () => control('unmute'));
+  reg('mic.cancelPending', () => control('cancel'));
+  reg('mic.sendNow', () => control('send'));
+  reg('mic.showLog', () => output.show());
+  reg('mic.statusClick', () => {
+    const pendingLeft = state.pendingUntil ? (state.pendingUntil - Date.now()) / 1000 : null;
+    const action = clickAction({ ...state, pendingLeft: pendingLeft > 0 ? pendingLeft : null });
+    if (action === 'start') start();
+    else if (action === 'cancel') control('cancel');
+    else control('toggle');
+  });
+
+  // Ignore requests left over from before this window opened.
+  lastRelay = (readJson(RELAY_FILE) || {}).id || null;
+  lastControl = (readJson(CONTROL_FILE) || {}).id || null;
+  claimFocus(vscode.window.state.focused);
+  context.subscriptions.push(
+    vscode.window.onDidChangeWindowState((w) => claimFocus(w.focused))
+  );
+  const syncTimer = setInterval(sync, 150);
+  // If the owning window closes, the next one takes the daemon over.
+  const takeOver = setInterval(() => {
+    if (state.other && !child && !daemonAlive()) start();
+  }, 3000);
+  context.subscriptions.push({
+    dispose: () => {
+      clearInterval(syncTimer);
+      clearInterval(takeOver);
+      claimFocus(false);
+    },
+  });
+  if (cfg().get('autoStart')) start();
+}
+
+function deactivate() {
+  stop();
+}
+
+module.exports = { activate, deactivate };

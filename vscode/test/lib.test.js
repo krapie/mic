@@ -1,0 +1,70 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const { pickTab, SESSION_COMMANDS, focusUpdate, parseLine, splitLines, statusFor, clickAction, expandHome } = require('../lib');
+
+test('parseLine reads events and ignores log lines', () => {
+  assert.deepStrictEqual(parseLine('@@mic {"event":"state","muted":true}'), { event: 'state', muted: true });
+  assert.strictEqual(parseLine('16:48:15 ready. output=PasteInjector'), null);
+  assert.strictEqual(parseLine('@@mic not json'), null);
+  assert.strictEqual(parseLine('@@mic {"no":"event"}'), null);
+});
+
+test('splitLines keeps the unfinished tail across chunks', () => {
+  let r = splitLines('', 'a\nb\nc');
+  assert.deepStrictEqual(r.lines, ['a', 'b']);
+  r = splitLines(r.rest, 'd\r\ne');
+  assert.deepStrictEqual(r.lines, ['cd']);
+  assert.strictEqual(r.rest, 'e');
+});
+
+test('statusFor covers each state', () => {
+  assert.match(statusFor({ running: false }).text, /mic off/);
+  assert.match(statusFor({ running: true, ready: false }).text, /starting/);
+  assert.match(statusFor({ running: true, ready: true, muted: true }).text, /muted/);
+  assert.match(statusFor({ running: true, ready: true, muted: true, soft: true }).tooltip, /mic on/);
+  assert.match(statusFor({ running: true, ready: true, pendingLeft: 2.2 }).text, /sending in 3s/);
+  assert.strictEqual(statusFor({ running: true, ready: true }).text, '$(mic) mic');
+});
+
+test('statusFor shows another window owns the daemon', () => {
+  assert.match(statusFor({ running: false, other: true }).text, /shared/);
+  assert.strictEqual(clickAction({ running: false, other: true }), 'toggle');
+});
+
+test('clickAction: start, cancel while pending, otherwise toggle mute', () => {
+  assert.strictEqual(clickAction({ running: false }), 'start');
+  assert.strictEqual(clickAction({ running: true, pendingLeft: 1 }), 'cancel');
+  assert.strictEqual(clickAction({ running: true, pendingLeft: null }), 'toggle');
+});
+
+test('expandHome', () => {
+  assert.strictEqual(expandHome('~/Downloads/mic', '/Users/x'), '/Users/x/Downloads/mic');
+  assert.strictEqual(expandHome('/abs', '/Users/x'), '/abs');
+});
+
+test('focusUpdate: claim on focus, release only our own claim on blur', () => {
+  assert.deepStrictEqual(focusUpdate(null, 'a', true), { window: 'a' });
+  assert.deepStrictEqual(focusUpdate({ window: 'a' }, 'a', false), { window: null });
+  assert.strictEqual(focusUpdate({ window: 'b' }, 'a', false), null);
+});
+
+test('session voice commands are handled here or by Claude Code', () => {
+  assert.strictEqual(SESSION_COMMANDS.next_session, 'mic.nextSession');
+  assert.strictEqual(SESSION_COMMANDS.next_window, undefined);
+});
+
+test('pickTab cycles Claude tabs across groups, skipping other editors', () => {
+  const tab = (isClaude, isActive = false) => ({ isClaude, isActive });
+  const groups = [
+    { viewColumn: 1, isActive: true, tabs: [tab(true), tab(false), tab(true, true)] },
+    { viewColumn: 2, isActive: false, tabs: [tab(true, true)] },
+  ];
+  assert.deepStrictEqual(pickTab(groups, 1), { viewColumn: 2, index: 0 });
+  assert.deepStrictEqual(pickTab(groups, -1), { viewColumn: 1, index: 0 });
+  assert.strictEqual(pickTab([{ viewColumn: 1, isActive: true, tabs: [tab(true, true)] }], 1), null);
+  assert.deepStrictEqual(
+    pickTab([{ viewColumn: 1, isActive: true, tabs: [tab(false, true), tab(true)] }], 1),
+    { viewColumn: 1, index: 1 }
+  );
+});

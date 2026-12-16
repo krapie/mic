@@ -21,7 +21,7 @@ With the defaults (`wake_required = true`):
 | "테스트도 추가해줘" | More text is appended while the session is active |
 | "...and run the tests, send" | Text is typed and Enter is pressed (the word "send" is removed) |
 | "Hey Claude, cancel" | The input line is cleared |
-| "Hey Claude, mute" | The microphone stream is stopped until you run `mic toggle` |
+| "Hey Claude, mic off" (or "mute") | The microphone stream is stopped. Turn it on with `mic toggle`, the VS Code status bar, or a key. With `mute_mode = "soft"` you can say "Hey Claude, mic on" instead. |
 
 The keywords are English only ("hey claude", "send" or "send it", "cancel", "mute"). What you dictate
 can be Korean, English, or both. Whisper's spelling of the wake phrase varies ("Hey Cloud", "Hey, Claude."),
@@ -87,7 +87,21 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.mic.plist
 Logs go to `~/Library/Logs/mic.log`. The first launch under launchd asks for microphone
 access again, because it is a different process than your terminal.
 
+## VS Code extension
+
+The extension in [vscode/](vscode/) runs this daemon from inside VS Code (status bar, mute and cancel commands,
+no Terminal window). Through it you can also say "Hey Claude, next session", "previous session",
+"new session" or "next window". It uses `mic run --events`: JSON events on stdout (prefix `@@mic `) and commands on stdin
+(`toggle`, `mute`, `unmute`, `cancel`, `send`, `window 0|1`, `quit`). The daemon exits when stdin closes.
+
 ## Tuning
+
+The auto-send wait tunes itself while you use mic. It measures the silences inside your dictation,
+and if you resume within 4 seconds of an automatic send (without the wake phrase) it treats that as
+sent too early and waits longer. It starts from `keywords.auto_send_s`, moves a little after each
+pause once it has 8 of them, stays between 1.5 and 8 seconds, and holds once it has converged.
+Look for `⏱` lines in the log. Only durations are stored, in `~/.cache/mic/tuning.json`; delete that
+file to start over, or set `keywords.auto_send_adaptive = false` to keep a fixed wait.
 
 | Symptom | Try |
 |---|---|

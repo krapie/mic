@@ -1,0 +1,106 @@
+{
+  "name": "mic-voice",
+  "displayName": "mic: voice dictation for Claude Code",
+  "description": "Runs the mic voice daemon from VS Code: status bar, mute and cancel commands, and focus handling for the Claude Code input.",
+  "version": "0.3.0",
+  "publisher": "krapie",
+  "private": true,
+  "license": "UNLICENSED",
+  "engines": {
+    "vscode": "^1.94.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./extension.js",
+  "scripts": {
+    "test": "node --test",
+    "package": "npx --yes @vscode/vsce package --no-dependencies --allow-missing-repository --skip-license"
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "mic.start",
+        "title": "mic: Start listening"
+      },
+      {
+        "command": "mic.stop",
+        "title": "mic: Stop the daemon"
+      },
+      {
+        "command": "mic.toggleMute",
+        "title": "mic: Toggle microphone on/off"
+      },
+      {
+        "command": "mic.mute",
+        "title": "mic: Turn microphone off"
+      },
+      {
+        "command": "mic.unmute",
+        "title": "mic: Turn microphone on"
+      },
+      {
+        "command": "mic.cancelPending",
+        "title": "mic: Discard the text waiting to be sent"
+      },
+      {
+        "command": "mic.sendNow",
+        "title": "mic: Send the waiting text now"
+      },
+      {
+        "command": "mic.showLog",
+        "title": "mic: Show log"
+      },
+      {
+        "command": "mic.statusClick",
+        "title": "mic: Status bar action"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "mic.statusClick",
+          "when": "false"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "mic",
+      "properties": {
+        "mic.projectPath": {
+          "type": "string",
+          "default": "~/Downloads/mic",
+          "description": "Folder of the mic daemon project (the one with pyproject.toml)."
+        },
+        "mic.uvPath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the uv binary. Empty = look in /opt/homebrew/bin, ~/.local/bin, /usr/local/bin."
+        },
+        "mic.configPath": {
+          "type": "string",
+          "default": "",
+          "description": "Optional config.toml for the daemon. Empty = config.toml in the project folder."
+        },
+        "mic.autoStart": {
+          "type": "boolean",
+          "default": true,
+          "description": "Start the daemon when VS Code starts."
+        },
+        "mic.focusClaudeInput": {
+          "type": "boolean",
+          "default": true,
+          "description": "Focus the Claude Code input (claude-vscode.focus) right before text is typed."
+        },
+        "mic.restartOnCrash": {
+          "type": "boolean",
+          "default": true,
+          "description": "Restart the daemon if it exits unexpectedly (at most 3 times a minute)."
+        }
+      }
+    }
+  }
+}
