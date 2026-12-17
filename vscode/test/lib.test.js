@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { isBusy, pickTab, SESSION_COMMANDS, focusUpdate, parseLine, splitLines, statusFor, clickAction, expandHome } = require('../lib');
+const { resolveProject, isBusy, pickTab, SESSION_COMMANDS, focusUpdate, parseLine, splitLines, statusFor, clickAction, expandHome } = require('../lib');
 
 test('parseLine reads events and ignores log lines', () => {
   assert.deepStrictEqual(parseLine('@@mic {"event":"state","muted":true}'), { event: 'state', muted: true });
@@ -89,4 +89,12 @@ test('Esc only force stops while mic is doing something', () => {
   assert.strictEqual(isBusy({ phase: 'hearing' }), true);
   assert.strictEqual(isBusy({ phase: null, pendingUntil: 123 }), true);
   assert.strictEqual(isBusy({ phase: 'hearing', muted: true }), false);
+});
+
+test('resolveProject: setting, then an existing install, then the default for a new one', () => {
+  const has = (...found) => (p) => found.includes(p);
+  assert.strictEqual(resolveProject('~/x/mic', '/h', has()), '/h/x/mic');
+  assert.strictEqual(resolveProject('', '/h', has('/h/Downloads/mic/pyproject.toml', '/h/mic/pyproject.toml')), '/h/Downloads/mic');
+  assert.strictEqual(resolveProject('', '/h', has('/h/mic/pyproject.toml')), '/h/mic');
+  assert.strictEqual(resolveProject('', '/h', has()), '/h/mic');
 });

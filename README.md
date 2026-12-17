@@ -19,19 +19,15 @@ mic -> Silero VAD -> utterance -> MLX Whisper -> keyword machine -> tmux / paste
 
 ## Quick start
 
-Requires an Apple Silicon Mac and [uv](https://docs.astral.sh/uv/). The first run downloads the Whisper
-model (about 1.5 GB).
+Requires an Apple Silicon Mac, [uv](https://docs.astral.sh/uv/) and `git`.
 
 ```bash
-git clone https://github.com/krapie/mic.git ~/Downloads/mic   # the extension looks here by default
-cd ~/Downloads/mic
-uv sync
-cp config.example.toml config.toml
-cd vscode && npm run package && code --install-extension mic-voice-*.vsix
+code --install-extension krapie.mic-voice
 ```
 
-Reload VS Code, then allow Microphone and Accessibility access for Visual Studio Code. To run it from a
-terminal instead, see [docs/setup.md](docs/setup.md).
+Reload VS Code. The extension offers to download mic into `~/mic`; say yes. The first start then
+downloads the Whisper model (about 1.5 GB). Allow Microphone and Accessibility access for Visual Studio
+Code when macOS asks. To run it from a terminal instead, see [docs/setup.md](docs/setup.md).
 
 ## What to say
 

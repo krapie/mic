@@ -57,24 +57,20 @@ everything else and logs nothing).
 
 ## Install
 
-Install **mic-voice** from the
-[VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=krapie.mic-voice), or take the
-`.vsix` from a release:
-
 ```bash
-gh release download --repo krapie/mic --pattern '*.vsix' --dir /tmp/mic-release
-code --install-extension /tmp/mic-release/mic-voice-*.vsix
+code --install-extension krapie.mic-voice
 ```
 
-Or build it from a checkout:
+Reload VS Code. If the mic daemon is not on the machine, the extension offers to set it up: it clones
+the repository into `~/mic` and runs `uv sync`. This needs `git` and `uv`. You can also run
+`mic: Set up (download the voice engine)` from the Command Palette. An existing install in
+`~/Downloads/mic` or `~/mic` is found automatically.
+
+You can also install the `.vsix` from a [release](https://github.com/krapie/mic/releases), or build it:
 
 ```bash
-cd ~/Downloads/mic/vscode
-npm run package
-code --install-extension mic-voice-0.5.4.vsix
+cd vscode && npm run package && code --install-extension mic-voice-*.vsix
 ```
-
-The extension only drives the daemon, so the mic repository has to be on the machine either way.
 
 Reload open VS Code windows afterwards. Only one daemon can run at a time. If you started one in
 Terminal, quit it so the extension can own it.
@@ -89,7 +85,7 @@ check System Settings, Privacy & Security, Accessibility, then quit and reopen V
 
 | Setting | Default | |
 |---|---|---|
-| `mic.projectPath` | `~/Downloads/mic` | Folder of the daemon project |
+| `mic.projectPath` | empty | Folder of the daemon project. Empty = an existing `~/Downloads/mic` or `~/mic`, else `~/mic` |
 | `mic.uvPath` | auto | Path to `uv` |
 | `mic.configPath` | empty | Daemon config. Empty = `config.toml` in the project folder |
 | `mic.autoStart` | on | Start with VS Code |

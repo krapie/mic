@@ -10,19 +10,15 @@ Claude Code를 위한 상시 음성 입력 도구입니다. 마이크를 듣고 
 
 ## 빠른 시작
 
-Apple Silicon Mac과 [uv](https://docs.astral.sh/uv/)가 필요합니다. 처음 실행할 때 Whisper 모델(약 1.5GB)을
-내려받습니다.
+Apple Silicon Mac, [uv](https://docs.astral.sh/uv/), `git`이 필요합니다.
 
 ```bash
-git clone https://github.com/krapie/mic.git ~/Downloads/mic   # 확장의 기본 경로
-cd ~/Downloads/mic
-uv sync
-cp config.example.toml config.toml
-cd vscode && npm run package && code --install-extension mic-voice-*.vsix
+code --install-extension krapie.mic-voice
 ```
 
-VS Code를 다시 불러온 뒤 Visual Studio Code에 마이크와 손쉬운 사용 권한을 허용하세요. 터미널에서 실행하는
-방법은 [docs/setup.md](docs/setup.md)를 보세요.
+VS Code를 다시 불러오면 확장이 mic를 `~/mic`에 내려받을지 묻습니다. 승인하세요. 처음 시작할 때
+Whisper 모델(약 1.5GB)을 내려받습니다. macOS가 물으면 Visual Studio Code에 마이크와 손쉬운 사용 권한을
+허용하세요. 터미널에서 실행하는 방법은 [docs/setup.md](docs/setup.md)를 보세요.
 
 ## 말하는 방법
 

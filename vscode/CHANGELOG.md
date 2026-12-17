@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.5
+
+- Offers to download and set up the mic daemon on first start (`mic: Set up`).
+- `mic.projectPath` is empty by default: an existing install is found, new ones go to `~/mic`.
+
 ## 0.5.4
 
 - Works in Remote-SSH windows: the extension runs on your machine, where the microphone is.

@@ -2,6 +2,12 @@
 
 Notable changes to the daemon and the VS Code extension. Versions follow the extension's tags.
 
+## 0.5.5
+
+- The extension sets mic up for you: it offers to download the daemon and install its dependencies.
+- In VS Code, "cancel" clears the input without a config file.
+- The log records when the extension starts and how the status bar changes.
+
 ## 0.5.4
 
 - The VS Code extension runs on your own machine in Remote-SSH windows.

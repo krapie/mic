@@ -4,7 +4,7 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { parseLine, splitLines, statusFor, clickAction, expandHome, focusUpdate, SESSION_COMMANDS, pickTab, isBusy } = require('./lib');
+const { parseLine, splitLines, statusFor, clickAction, expandHome, focusUpdate, SESSION_COMMANDS, pickTab, isBusy, resolveProject } = require('./lib');
 
 // Windows share one daemon. These files let the focused window receive what the owner's daemon asks for.
 const SHARED = process.env.MIC_STATE_DIR || path.join(os.homedir(), '.cache', 'mic');
@@ -175,6 +175,7 @@ function render() {
   updateBusy();
   const pendingLeft = state.pendingUntil ? (state.pendingUntil - Date.now()) / 1000 : null;
   const s = statusFor({ ...state, pendingLeft: pendingLeft != null && pendingLeft > 0 ? pendingLeft : null });
+  if (statusItem.text !== s.text) output.appendLine(`status bar: ${s.text}`);
   statusItem.text = s.text;
   statusItem.tooltip = s.tooltip;
   statusItem.backgroundColor = s.warn ? new vscode.ThemeColor('statusBarItem.warningBackground') : undefined;
@@ -260,14 +261,120 @@ function handleEvent(ev) {
   }
 }
 
-function start() {
-  if (child) return;
-  const projectDir = path.resolve(expandHome(cfg().get('projectPath'), HOME));
-  if (!fs.existsSync(path.join(projectDir, 'pyproject.toml'))) {
-    vscode.window.showErrorMessage(`mic: no project at ${projectDir}. Set "mic.projectPath" in Settings.`);
+const REPO_URL = 'https://github.com/krapie/mic.git';
+const SETUP_FILE = path.join(SHARED, 'setup.json'); // set while one window downloads the daemon
+let settingUp = false;
+let offered = false;
+
+function projectDir() {
+  return path.resolve(resolveProject(cfg().get('projectPath'), HOME, fs.existsSync));
+}
+
+function hasProject() {
+  return fs.existsSync(path.join(projectDir(), 'pyproject.toml'));
+}
+
+function toolEnv() {
+  return {
+    ...process.env,
+    PATH: ['/opt/homebrew/bin', path.join(HOME, '.local/bin'), '/usr/local/bin', process.env.PATH || ''].join(':'),
+  };
+}
+
+/** Run a command to the end, writing its output to the log. Rejects with its exit code. */
+function run(cmd, args, cwd) {
+  return new Promise((resolve, reject) => {
+    output.appendLine(`$ ${cmd} ${args.join(' ')}`);
+    const p = spawn(cmd, args, { cwd, env: toolEnv() });
+    p.stdout.on('data', (d) => output.append(d.toString('utf8')));
+    p.stderr.on('data', (d) => output.append(d.toString('utf8')));
+    p.on('error', reject);
+    p.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`${cmd} exited with ${code}`))));
+  });
+}
+
+async function missingTool(cmd, args, name, url) {
+  try {
+    await run(cmd, args, HOME);
+    return false;
+  } catch {
+    const pick = await vscode.window.showErrorMessage(`mic: ${name} is needed to set up mic but was not found.`, 'How to install');
+    if (pick) vscode.env.openExternal(vscode.Uri.parse(url));
+    return true;
+  }
+}
+
+function otherWindowSettingUp() {
+  const s = readJson(SETUP_FILE);
+  if (!s || Date.now() - s.at > 30 * 60 * 1000) return false;
+  try {
+    process.kill(s.pid, 0);
+    return s.pid !== process.pid;
+  } catch {
+    return false;
+  }
+}
+
+/** Download the daemon and install its dependencies, then start it. */
+async function setup() {
+  if (settingUp) return;
+  if (hasProject()) return start();
+  if (otherWindowSettingUp()) {
+    vscode.window.showInformationMessage('mic: another window is setting mic up. It starts when that finishes.');
     return;
   }
-  const args = ['run', '--project', projectDir, 'mic'];
+  const dir = projectDir();
+  if (fs.existsSync(dir) && fs.readdirSync(dir).length > 0) {
+    vscode.window.showErrorMessage(`mic: ${dir} exists but is not mic. Pick another folder in "mic.projectPath".`);
+    return;
+  }
+  if (await missingTool('git', ['--version'], 'git', 'https://git-scm.com/downloads')) return;
+  const uv = findUv();
+  if (await missingTool(uv, ['--version'], 'uv', 'https://docs.astral.sh/uv/getting-started/installation/')) return;
+  settingUp = true;
+  writeJson(SETUP_FILE, { pid: process.pid, at: Date.now() });
+  output.show(true);
+  try {
+    await vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Notification, title: 'mic: setting up' },
+      async (progress) => {
+        progress.report({ message: `downloading to ${dir}` });
+        await run('git', ['clone', '--depth', '1', REPO_URL, dir], HOME);
+        progress.report({ message: 'installing dependencies' });
+        await run(uv, ['sync'], dir);
+      }
+    );
+    vscode.window.showInformationMessage('mic: ready. The first start downloads the speech model (about 1.5 GB), so it takes a few minutes.');
+    start();
+  } catch (e) {
+    output.appendLine(`setup failed: ${e.message}`);
+    vscode.window.showErrorMessage(`mic: setup failed (${e.message}).`, 'Show log').then((c) => c && output.show());
+  } finally {
+    settingUp = false;
+    writeJson(SETUP_FILE, { pid: 0, at: 0 });
+  }
+}
+
+/** The daemon is not there yet: ask once per window session before downloading anything. */
+async function offerSetup() {
+  if (offered || settingUp) return;
+  offered = true;
+  const pick = await vscode.window.showInformationMessage(
+    `mic needs its voice engine (a small download, plus a 1.5 GB speech model on first start). Set it up in ${projectDir()}?`,
+    'Set up',
+    'Not now'
+  );
+  if (pick === 'Set up') await setup();
+}
+
+function start() {
+  if (child) return;
+  if (!hasProject()) {
+    offerSetup();
+    return;
+  }
+  const projectPathResolved = projectDir();
+  const args = ['run', '--project', projectPathResolved, 'mic'];
   const configPath = cfg().get('configPath');
   if (configPath) args.push('--config', expandHome(configPath, HOME));
   args.push('run', '--events');
@@ -278,7 +385,7 @@ function start() {
     PATH: ['/opt/homebrew/bin', path.join(HOME, '.local/bin'), '/usr/local/bin', process.env.PATH || ''].join(':'),
   };
   output.appendLine(`$ ${findUv()} ${args.join(' ')}`);
-  child = spawn(findUv(), args, { cwd: projectDir, env, stdio: ['pipe', 'pipe', 'pipe'] });
+  child = spawn(findUv(), args, { cwd: projectPathResolved, env, stdio: ['pipe', 'pipe', 'pipe'] });
   state.running = true;
   state.ready = false;
   state.other = false;
@@ -345,11 +452,13 @@ function activate(context) {
   output = vscode.window.createOutputChannel('mic');
   statusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
   context.subscriptions.push(output, statusItem);
+  output.appendLine(`activated in ${vscode.env.remoteName ? 'a remote window (' + vscode.env.remoteName + ')' : 'a local window'}, pid ${process.pid}`);
   render();
 
   const reg = (id, fn) => context.subscriptions.push(vscode.commands.registerCommand(id, fn));
   reg('mic.start', start);
   reg('mic.stop', stop);
+  reg('mic.setup', setup);
   reg('mic.toggleMute', () => control('toggle'));
   reg('mic.nextSession', () => stepSession(1));
   reg('mic.previousSession', () => stepSession(-1));
@@ -395,6 +504,7 @@ function activate(context) {
 }
 
 function deactivate() {
+  output.appendLine("deactivated");
   stop();
 }
 

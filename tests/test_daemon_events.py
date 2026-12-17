@@ -183,3 +183,17 @@ def test_force_stop_mutes_and_drops_what_was_in_flight(capsys):
     assert d._process(b"\x00\x20" * 16000, now - 2, now - 1) is False
     names = [e["event"] for e in events(capsys.readouterr().out)]
     assert "cleared" in names and "typed" not in names
+
+
+def test_events_mode_clears_a_vscode_input_by_default():
+    cfg = Config()
+    Daemon(cfg, dry_run=True, events=True)
+    assert cfg.output.clear_keys == ["cmd+a", "backspace"]
+    custom = Config()
+    custom.output.clear_keys = ["ctrl+a", "ctrl+k"]
+    Daemon(custom, dry_run=True, events=True)
+    assert custom.output.clear_keys == ["ctrl+a", "ctrl+k"]
+    tmux = Config()
+    tmux.output.tmux_target = "claude:0.0"
+    Daemon(tmux, dry_run=True, events=True)
+    assert tmux.output.clear_keys == ["ctrl+u"]

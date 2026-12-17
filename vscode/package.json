@@ -2,7 +2,7 @@
   "name": "mic-voice",
   "displayName": "mic: voice dictation for Claude Code",
   "description": "Runs the mic voice daemon from VS Code: status bar, mute and cancel commands, and focus handling for the Claude Code input.",
-  "version": "0.5.4",
+  "version": "0.5.5",
   "publisher": "krapie",
   "license": "MIT",
   "engines": {
@@ -24,6 +24,10 @@
   },
   "contributes": {
     "commands": [
+      {
+        "command": "mic.setup",
+        "title": "mic: Set up (download the voice engine)"
+      },
       {
         "command": "mic.start",
         "title": "mic: Start listening"
@@ -78,8 +82,8 @@
       "properties": {
         "mic.projectPath": {
           "type": "string",
-          "default": "~/Downloads/mic",
-          "description": "Folder of the mic daemon project (the one with pyproject.toml)."
+          "default": "",
+          "description": "Folder of the mic daemon project (the one with pyproject.toml). Empty = ~/Downloads/mic or ~/mic if it exists, else ~/mic, where the setup downloads it."
         },
         "mic.uvPath": {
           "type": "string",

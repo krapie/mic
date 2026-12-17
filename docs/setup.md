@@ -2,6 +2,8 @@
 
 ## Install
 
+From VS Code the extension can do this for you: see [vscode.md](vscode.md).
+
 Requires an Apple Silicon Mac, [uv](https://docs.astral.sh/uv/), and `ffmpeg` (only for the
 file-based commands). The first run downloads the Whisper model (about 1.5 GB).
 

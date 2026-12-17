@@ -62,6 +62,9 @@ class Daemon:
         self._emit_lock = threading.Lock()
         if events:
             cfg.output.focus_keys = []
+            # The default (Ctrl+U) is for terminals. A VS Code chat input needs select all + delete.
+            if cfg.output.clear_keys == ["ctrl+u"] and not cfg.output.tmux_target:
+                cfg.output.clear_keys = ["cmd+a", "backspace"]
         self.dictation = Dictation(cfg.keywords)
         self.dictation.commands_enabled = events
         self.transcriber = Transcriber(cfg.stt)

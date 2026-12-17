@@ -104,9 +104,21 @@ function focusUpdate(current, self, focused) {
   return current && current.window === self ? { window: null } : null;
 }
 
+/**
+ * Folder of the mic daemon project. An explicit setting wins; otherwise an existing install in one of
+ * the usual places; otherwise where a new install goes.
+ */
+function resolveProject(configured, home, hasProject) {
+  if (configured) return expandHome(configured, home);
+  for (const dir of [`${home}/Downloads/mic`, `${home}/mic`]) {
+    if (hasProject(`${dir}/pyproject.toml`)) return dir;
+  }
+  return `${home}/mic`;
+}
+
 /** Expand a leading ~ to the home directory. */
 function expandHome(p, home) {
   return p === '~' ? home : p.startsWith('~/') ? home + p.slice(1) : p;
 }
 
-module.exports = { pickTab, SESSION_COMMANDS, focusUpdate, PREFIX, parseLine, splitLines, statusFor, clickAction, isBusy, expandHome };
+module.exports = { pickTab, SESSION_COMMANDS, focusUpdate, PREFIX, parseLine, splitLines, statusFor, clickAction, isBusy, expandHome, resolveProject };
