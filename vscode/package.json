@@ -1,8 +1,8 @@
 {
   "name": "mic-voice",
-  "displayName": "mic",
+  "displayName": "mic for Claude Code",
   "description": "Talk to Claude Code. Local, always-on voice dictation: say \"Hey Claude\", it types and sends. English and Korean.",
-  "version": "0.5.6",
+  "version": "0.5.7",
   "publisher": "krapie",
   "license": "MIT",
   "engines": {

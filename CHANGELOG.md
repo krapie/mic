@@ -2,9 +2,9 @@
 
 Notable changes to the daemon and the VS Code extension. Versions follow the extension's tags.
 
-## 0.5.6
+## 0.5.7
 
-- The extension is now called "mic", with a new icon and a welcome guide on first install.
+- The extension is now called "mic for Claude Code", with a new icon and a welcome guide on first install.
 - Faster send: the wait is counted from the end of your speech and overlaps the transcription, about 3
   seconds in total instead of about 6. The text stays visible for at least 0.8 seconds first.
 - Transcription is about 0.65 seconds faster per sentence: `stt.mark_unsure_below` is now off by default.

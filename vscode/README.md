@@ -1,4 +1,4 @@
-# mic
+# mic for Claude Code
 
 Talk to Claude Code. Runs the `mic` voice daemon from inside VS Code. You say "Hey Claude, ...", the speech is transcribed
 on your Mac with Whisper, typed into Claude Code and sent after a short pause.
