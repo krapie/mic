@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.6
+
+- Renamed to just "mic", with a new icon.
+- A welcome guide opens on first install (`mic: Open the welcome guide`).
 ## 0.5.5
 
 - Offers to download and set up the mic daemon on first start (`mic: Set up`).

@@ -1,6 +1,6 @@
-# mic: voice dictation for Claude Code
+# mic
 
-Runs the `mic` voice daemon from inside VS Code. You say "Hey Claude, ...", the speech is transcribed
+Talk to Claude Code. Runs the `mic` voice daemon from inside VS Code. You say "Hey Claude, ...", the speech is transcribed
 on your Mac with Whisper, typed into Claude Code and sent after a short pause.
 
 The extension runs the `mic` daemon from [github.com/krapie/mic](https://github.com/krapie/mic). On first

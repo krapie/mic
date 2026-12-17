@@ -473,6 +473,12 @@ function activate(context) {
     control('forcestop');
   });
   reg('mic.showLog', () => output.show());
+  const walkthrough = () => vscode.commands.executeCommand('workbench.action.openWalkthrough', 'krapie.mic-voice#mic.welcome', false);
+  reg('mic.openWalkthrough', walkthrough);
+  if (!context.globalState.get('mic.welcomed')) {
+    context.globalState.update('mic.welcomed', true);
+    walkthrough();
+  }
   reg('mic.statusClick', () => {
     const pendingLeft = state.pendingUntil ? (state.pendingUntil - Date.now()) / 1000 : null;
     const action = clickAction({ ...state, pendingLeft: pendingLeft > 0 ? pendingLeft : null });

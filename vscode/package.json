@@ -1,8 +1,8 @@
 {
   "name": "mic-voice",
-  "displayName": "mic: voice dictation for Claude Code",
-  "description": "Runs the mic voice daemon from VS Code: status bar, mute and cancel commands, and focus handling for the Claude Code input.",
-  "version": "0.5.5",
+  "displayName": "mic",
+  "description": "Talk to Claude Code. Local, always-on voice dictation: say \"Hey Claude\", it types and sends. English and Korean.",
+  "version": "0.5.6",
   "publisher": "krapie",
   "license": "MIT",
   "engines": {
@@ -24,6 +24,10 @@
   },
   "contributes": {
     "commands": [
+      {
+        "command": "mic.openWalkthrough",
+        "title": "mic: Open the welcome guide"
+      },
       {
         "command": "mic.setup",
         "title": "mic: Set up (download the voice engine)"
@@ -118,6 +122,58 @@
         "key": "escape",
         "when": "mic.busy"
       }
+    ],
+    "walkthroughs": [
+      {
+        "id": "mic.welcome",
+        "title": "Get started with mic",
+        "description": "Talk to Claude Code with your voice, fully on your Mac.",
+        "steps": [
+          {
+            "id": "mic.step.setup",
+            "title": "Set up the voice engine",
+            "description": "Download mic and the speech model once.\n[Set up mic](command:mic.setup)",
+            "media": {
+              "markdown": "media/walkthrough/setup.md"
+            },
+            "completionEvents": [
+              "onCommand:mic.setup"
+            ]
+          },
+          {
+            "id": "mic.step.permissions",
+            "title": "Allow microphone and Accessibility",
+            "description": "Both for Visual Studio Code.",
+            "media": {
+              "markdown": "media/walkthrough/permissions.md"
+            }
+          },
+          {
+            "id": "mic.step.talk",
+            "title": "Say \"Hey Claude\"",
+            "description": "Speak, and your words appear in Claude Code.",
+            "media": {
+              "markdown": "media/walkthrough/talk.md"
+            }
+          },
+          {
+            "id": "mic.step.control",
+            "title": "Send, cancel, stop",
+            "description": "Voice commands and the status bar.",
+            "media": {
+              "markdown": "media/walkthrough/control.md"
+            }
+          },
+          {
+            "id": "mic.step.tune",
+            "title": "It learns your pace",
+            "description": "Auto-send timing adjusts to you.",
+            "media": {
+              "markdown": "media/walkthrough/tune.md"
+            }
+          }
+        ]
+      }
     ]
   },
   "repository": {
@@ -135,5 +191,6 @@
     "speech to text",
     "whisper",
     "korean"
-  ]
+  ],
+  "icon": "media/icon.png"
 }
