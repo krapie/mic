@@ -16,8 +16,9 @@ model = "mlx-community/whisper-large-v3-turbo"
 # "auto" picks the language per utterance (best for mixed Korean/English).
 # Use "ko" or "en" if short utterances get the wrong language.
 language = "auto"
-# Log words recognised with less confidence than this (0 to 1) on a "⚠ unsure" line. 0 = off.
-mark_unsure_below = 0.5
+# Log words recognised with less confidence than this (0 to 1, for example 0.5) on a "⚠ unsure" line.
+# 0 = off. Turning it on adds about 0.65 s to every transcription.
+mark_unsure_below = 0.0
 # Bias toward your vocabulary. Keep it short; long prompts can leak into the output.
 initial_prompt = "Hey Claude, send, Claude Code, VS Code, git, repo, README, docs 폴더, CI, pytest, TypeScript, 커밋, 푸시, 릴리스, 세션, 리팩터링"
 
@@ -25,6 +26,7 @@ initial_prompt = "Hey Claude, send, Claude Code, VS Code, git, repo, README, doc
 wake_required = true   # false = always-on: every utterance is typed, no wake phrase needed
 wake = ["hey claude", "hey cloud", "hey clod", "hay claude", "hey claud"]
 send = ["send", "send it"]   # end of utterance: press Enter
+send_alone = ["보내줘", "전송해줘"]   # whole utterance only: press Enter
 cancel = ["cancel", "cancel that", "scratch that", "discard", "discard that", "never mind", "nevermind", "delete that"]  # whole utterance: clear input
 mute = ["mute", "mute mic", "mic off", "stop listening", "음소거", "마이크 꺼"]   # whole utterance: stop listening
 stop = ["stop", "stop it", "interrupt", "멈춰", "중지", "그만"]   # whole utterance: press Esc to interrupt Claude
@@ -52,7 +54,7 @@ allowed_apps = ["code", "cursor", "terminal", "iterm", "ghostty", "wezterm", "al
 focus_app = ""         # e.g. "Visual Studio Code" to bring it forward before pasting
 clear_keys = ["ctrl+u"]  # paste mode in a GUI chat box: ["cmd+a", "backspace"]
 restore_clipboard = true
-submit_delay_s = 0.15
+submit_delay_s = 0.05
 pre_inject_s = 0.3      # --events mode only: wait after asking VS Code to focus the Claude input
 
 [ui]

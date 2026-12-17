@@ -41,11 +41,14 @@ class Dictation:
         self.active = not cfg.wake_required
         self.buffer_nonempty = False  # text we typed that has not been submitted yet
         self._last_activity = 0.0
+        self._speech_end = 0.0  # when the last utterance stopped being spoken
+        self._text_at = 0.0  # when its text appeared
         by_len = lambda phrases: sorted(  # noqa: E731
             (_phrase_tokens(p) for p in phrases if _phrase_tokens(p)), key=len, reverse=True
         )
         self._wake = by_len(cfg.wake)
         self._send = by_len(cfg.send)
+        self._send_alone = by_len(cfg.send_alone)
         self._cancel = by_len(cfg.cancel)
         self._mute = by_len(cfg.mute)
         self._unmute = by_len(cfg.unmute)
@@ -119,10 +122,11 @@ class Dictation:
         if not pairs or self._strip_wake(pairs)[0]:
             return False
         toks = [n for _, n in pairs]
-        return not any(self._equals(toks, p) for p in (self._send, self._cancel, self._mute, self._unmute, self._stop))
+        return not any(self._equals(toks, p) for p in (self._send, self._send_alone, self._cancel, self._mute, self._unmute, self._stop))
 
     # -- main entry ------------------------------------------------------
-    def feed(self, text: str, now: float = 0.0) -> list[Action]:
+    def feed(self, text: str, now: float = 0.0, spoke_at: float | None = None) -> list[Action]:
+        """now: when the text is ready. spoke_at: when the speech ended (earlier than now by the transcription time)."""
         pairs = self._pairs(text)
         if not pairs:
             return []
@@ -157,6 +161,8 @@ class Dictation:
             rest = pairs
 
         self._last_activity = now
+        self._text_at = now
+        self._speech_end = now if spoke_at is None else spoke_at
         toks = [n for _, n in rest]
         if not toks:
             return actions  # wake phrase alone
@@ -185,6 +191,14 @@ class Dictation:
                     actions.append(Action("command", name))
                     return actions
 
+        if self._is_command(toks, self._send_alone):
+            if self.buffer_nonempty:
+                actions.append(Action("submit"))
+            self.buffer_nonempty = False
+            if self.cfg.wake_required:
+                self.active = False
+            return actions
+
         k = self._trailing(toks)
         if k and (self.cfg.send_mode != "own_utterance" or k == len(toks)):
             body = rest[: len(rest) - k]
@@ -201,11 +215,22 @@ class Dictation:
         actions.append(self._type(self._join(rest)))
         return actions
 
+    def _send_at(self) -> float:
+        """The wait runs from the end of your speech, not from when transcription finished, so the
+        two overlap. The text still stays visible for a moment before it goes."""
+        return max(self._speech_end + self.cfg.auto_send_s, self._text_at + self.cfg.auto_send_min_visible_s)
+
+    def send_in(self, now: float) -> float | None:
+        """Seconds until the waiting text is sent, or None when nothing is waiting."""
+        if not self.buffer_nonempty or self.cfg.auto_send_s <= 0:
+            return None
+        return max(0.0, self._send_at() - now)
+
     def tick(self, now: float) -> list[Action]:
         """Call periodically while nothing is being said or transcribed. Auto-submits after a pause."""
         if not self.buffer_nonempty or self.cfg.auto_send_s <= 0:
             return []
-        if now - self._last_activity < self.cfg.auto_send_s:
+        if now < self._send_at():
             return []
         self.buffer_nonempty = False
         if self.cfg.wake_required:

@@ -1,3 +1,5 @@
+import pytest
+
 from mic.config import KeywordConfig
 from mic.keywords import Dictation
 
@@ -222,3 +224,39 @@ def test_korean_mute_phrases():
         assert run(Dictation(KeywordConfig()), "Hey Claude, " + said)[0][-1][0] == "mute", said
     d = Dictation(KeywordConfig(mute_mode="soft"))
     assert run(d, "Hey Claude, 마이크 꺼", "Hey Claude, 마이크 켜줘")[1] == [("unmute",)]
+
+
+def test_auto_send_wait_runs_from_the_end_of_speech():
+    d = Dictation(KeywordConfig(auto_send_s=3.0, auto_send_min_visible_s=0.8))
+    # Spoken until t=100, transcription done at t=102.8: the wait (t=103.0) has nearly passed, but the
+    # text must stay visible until t=103.6.
+    d.feed("Hey Claude, hello", now=102.8, spoke_at=100.0)
+    assert d.send_in(102.8) == pytest.approx(0.8)
+    assert d.tick(103.5) == []
+    assert [a.kind for a in d.tick(103.6)] == ["submit"]
+
+
+def test_a_longer_wait_than_the_visible_time_is_measured_from_speech_end():
+    d = Dictation(KeywordConfig(auto_send_s=5.0, auto_send_min_visible_s=0.8))
+    d.feed("Hey Claude, hello", now=102.8, spoke_at=100.0)
+    assert d.send_in(102.8) == pytest.approx(2.2)  # not 5.0 after the text appeared
+    assert d.tick(104.9) == []
+    assert [a.kind for a in d.tick(105.0)] == ["submit"]
+
+
+def test_text_stays_visible_even_when_transcription_is_slow():
+    d = Dictation(KeywordConfig(auto_send_s=3.0, auto_send_min_visible_s=0.8))
+    d.feed("Hey Claude, hello", now=108.0, spoke_at=100.0)  # 8 s to transcribe
+    assert d.send_in(108.0) == pytest.approx(0.8)
+    assert d.tick(108.7) == []
+    assert [a.kind for a in d.tick(108.8)] == ["submit"]
+
+
+def test_korean_send_phrase_only_counts_alone():
+    d = Dictation(KeywordConfig())
+    out = run(d, "Hey Claude, 메일 초안 작성해줘", "보내줘")
+    assert out[1] == [("submit",)]
+    d = Dictation(KeywordConfig())
+    assert run(d, "Hey Claude, 이 메일 보내줘")[0][-1] == ("type", "이 메일 보내줘")
+    d = Dictation(KeywordConfig())
+    assert run(d, "Hey Claude, 보내줘") == [[("wake",)]]  # nothing waiting, so nothing is sent

@@ -197,3 +197,13 @@ def test_events_mode_clears_a_vscode_input_by_default():
     tmux.output.tmux_target = "claude:0.0"
     Daemon(tmux, dry_run=True, events=True)
     assert tmux.output.clear_keys == ["ctrl+u"]
+
+
+def test_latency_lines_are_logged(capsys):
+    d = make(None)
+    d._spoke_end = time.time() - 2.0
+    d._last_stt_s = 1.4
+    d._apply([Action("type", "fix the bug"), Action("submit", "auto")])
+    err = capsys.readouterr().out
+    assert "typed 2.0s after you stopped (stt 1.4s)" in err
+    assert "sent 2.0s after you stopped (wait 3.0s)" in err

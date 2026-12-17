@@ -17,7 +17,7 @@ import numpy as np
 from .config import Config
 from .injector import InjectError, make_injector
 from .keywords import Action, Dictation
-from .pauses import RESUME_AFTER_SEND_S, Tuner
+from .pauses import CUTOFF_MAX_GAP_S, RESUME_AFTER_SEND_S, Tuner
 from .segmenter import CHUNK_BYTES, CHUNK_SAMPLES, SAMPLE_RATE, Segmenter
 from .stt import Transcriber, pcm16_to_float32, rms
 
@@ -66,6 +66,8 @@ class Daemon:
         self.tuner: Tuner | None = None  # created in run(), where its state file is known
         self._prev_end: float | None = None  # when the previous utterance stopped
         self._auto_sent_at: float | None = None
+        self._spoke_end: float | None = None  # end of the speech behind the text being typed
+        self._last_stt_s = 0.0
         self._pending = 0  # utterances queued or being transcribed
         self._speaking = False
         self._stopped_at = 0.0  # utterances that ended before a force stop are thrown away
@@ -87,7 +89,7 @@ class Daemon:
             return  # an earlier utterance finished while the next one is already being spoken
         self.emit("activity", phase=phase)
 
-    def _before_inject(self) -> None:
+    def _before_inject(self, quick: bool = False) -> None:
         """Events mode: refuse when the editor window is not focused, and let the controller
         focus the Claude input before we type."""
         if not self.events:
@@ -95,7 +97,8 @@ class Daemon:
         if self._window_focused is False:
             raise WindowNotFocused("VS Code is not the focused window; nothing was typed")
         self.emit("inject")
-        time.sleep(self.cfg.output.pre_inject_s)
+        # Enter follows text typed a moment ago, so the input is already focused: wait less.
+        time.sleep(min(self.cfg.output.pre_inject_s, 0.1) if quick else self.cfg.output.pre_inject_s)
 
     def handle_control(self, line: str) -> None:
         cmd, _, arg = line.strip().partition(" ")
@@ -184,13 +187,19 @@ class Daemon:
                     if self.injector:
                         self._before_inject()
                         self.injector.type(a.text)
+                    if self._spoke_end is not None:
+                        log(f"⏱  typed {time.time() - self._spoke_end:.1f}s after you stopped "
+                            f"(stt {self._last_stt_s:.1f}s)")
                     self.emit("typed", text=a.text if self.cfg.ui.log_transcripts else "",
-                              pending_s=self.cfg.keywords.auto_send_s)
+                              pending_s=self._send_in())
                 elif a.kind == "submit":
                     log("↵  submit (auto, after pause)" if a.text == "auto" else "↵  submit")
                     if self.injector:
-                        self._before_inject()
+                        self._before_inject(quick=True)
                         self.injector.submit()
+                    if self._spoke_end is not None:
+                        log(f"⏱  sent {time.time() - self._spoke_end:.1f}s after you stopped "
+                            f"(wait {self.cfg.keywords.auto_send_s:.1f}s)")
                     self._auto_sent_at = time.time() if a.text == "auto" else None
                     self.emit("submitted", auto=a.text == "auto")
                 elif a.kind == "interrupt":
@@ -226,12 +235,17 @@ class Daemon:
                     self._pending -= 1
                 self._activity("heard" if heard else "idle")
 
+    def _send_in(self) -> float:
+        left = self.dictation.send_in(time.time())
+        return self.cfg.keywords.auto_send_s if left is None else round(left, 1)
+
     def _learn(self, gap: float, cut_off: bool = False) -> None:
         if not self.tuner:
             return
         changed = self.tuner.observe(gap)
         wait, n, done = self.tuner.wait_s, len(self.tuner.gaps), self.tuner.converged
         self.cfg.keywords.auto_send_s = wait
+        log(f"⏱  pause {gap:.1f}s (wait {wait:.1f}s, target {self.tuner.target():.1f}s)")
         if cut_off:
             log(f"⏱  sent too early: you resumed after {gap:.1f}s")
         if changed:
@@ -253,6 +267,7 @@ class Daemon:
             log(f"✗ transcription failed: {e}")
             return False
         dt = time.time() - t0
+        self._last_stt_s = dt
         if self.tuner:
             self.tuner.stt_time(dt)
         if not text:
@@ -270,15 +285,17 @@ class Daemon:
         gap = None if start is None or self._prev_end is None else start - self._prev_end
         sent_at, self._auto_sent_at = self._auto_sent_at, None
         cut_off = (sent_at is not None and start is not None and start - sent_at <= RESUME_AFTER_SEND_S
+                   and gap is not None and gap <= CUTOFF_MAX_GAP_S
                    and self.dictation.continues_sentence(text))
         self._prev_end = end
         if end is not None and end <= self._stopped_at:
             return False  # force stopped while this was being transcribed
         with self._lock:
-            # The auto-send pause is measured from when the text appears, so you always get
-            # the full window to say "cancel" after seeing it.
+            # The auto-send wait runs from the end of your speech (end), overlapping the transcription.
             pending = self.dictation.buffer_nonempty
-            actions = self.dictation.feed(text, now=time.time())
+            actions = self.dictation.feed(text, now=time.time(), spoke_at=end)
+            if end is not None and any(a.kind == "type" for a in actions):
+                self._spoke_end = end
             # A pause counts only when this utterance added to text that was still waiting.
             continued = pending and any(a.kind == "type" for a in actions)
             if gap is not None and (continued or cut_off):

@@ -1,3 +1,5 @@
+import json
+
 from mic.pauses import MIN_SAMPLES, MIN_WAIT_S, Tuner
 
 
@@ -37,3 +39,17 @@ def test_state_persists_until_config_changes(tmp_path):
     assert Tuner(3.0, 0.7, p).wait_s == t.wait_s
     changed = Tuner(5.0, 0.7, p)
     assert changed.wait_s == 5.0 and changed.gaps == t.gaps
+
+
+def test_target_is_the_pause_itself_not_reduced_by_transcription_time():
+    t = Tuner(3.0, 0.7)
+    feed(t, 2.0, 30)
+    assert 2.2 <= t.target() <= 2.4  # p95 of the pauses plus a small margin
+
+
+def test_state_from_an_older_meaning_of_the_wait_is_ignored(tmp_path):
+    p = tmp_path / "tuning.json"
+    p.write_text(json.dumps({"configured_s": 3.0, "wait_s": 5.6, "stt_s": 2.2, "converged": False,
+                             "history": [], "gaps": [7.84, 3.93, 8.22]}))
+    t = Tuner(3.0, 0.7, p)
+    assert t.wait_s == 3.0 and t.gaps == []

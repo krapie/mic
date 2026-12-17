@@ -4,7 +4,13 @@ Notable changes to the daemon and the VS Code extension. Versions follow the ext
 
 ## Unreleased
 
+- Faster send: the wait is counted from the end of your speech and overlaps the transcription, about 3
+  seconds in total instead of about 6. The text stays visible for at least 0.8 seconds first.
+- Transcription is about 0.65 seconds faster per sentence: `stt.mark_unsure_below` is now off by default.
+- "보내줘" or "전송해줘" said alone sends immediately.
+- The self-tuning wait ignores speech that starts after a long silence, and old tuning data is discarded.
 - mic no longer plays any sound. The `ui.sounds` setting is gone.
+- The log shows timings: `⏱ typed` and `⏱ sent` (seconds after you stopped talking) and `⏱ pause` for each pause.
 
 ## 0.5.5
 

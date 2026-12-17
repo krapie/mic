@@ -10,6 +10,7 @@ With the defaults (`wake_required = true`):
 | "테스트도 추가해줘" | More text is appended while the session is active |
 | "...and run the tests, send" | Text is typed and Enter is pressed (the word "send" is removed) |
 | "Hey Claude, cancel" | The input line is cleared |
+| "보내줘" or "전송해줘", alone | Sends right away. At the end of a sentence it is typed as text |
 | "Hey Claude, stop" (or "멈춰", "그만") | Presses Esc to interrupt Claude Code; unsent text is not sent |
 | "Hey Claude, mic off" (or "mute") | The microphone stream is stopped. Turn it on with `mic toggle`, the VS Code status bar, or a key. With `mute_mode = "soft"` you can say "Hey Claude, mic on" instead. |
 

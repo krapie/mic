@@ -15,7 +15,9 @@ from pathlib import Path
 
 MIN_GAP_S = 0.2
 MAX_GAP_S = 10.0  # longer means you stopped talking, not that you paused
-RESUME_AFTER_SEND_S = 4.0  # speech this soon after an auto-send counts as a cut-off
+RESUME_AFTER_SEND_S = 2.0  # speech this soon after an auto-send counts as a cut-off
+CUTOFF_MAX_GAP_S = 6.0  # a longer silence before it was a new request, not a cut-off
+STATE_VERSION = 2  # the wait now runs from the end of speech; older state does not apply
 KEEP = 100  # recent gaps only, so old habits fade out
 MIN_SAMPLES = 8
 MIN_WAIT_S = 1.5
@@ -54,6 +56,8 @@ class Tuner:
             return
         try:
             d = json.loads(self.path.read_text())
+            if d.get("version") != STATE_VERSION:
+                return
             self.gaps = [float(g) for g in d["gaps"]][-KEEP:]
             self.stt_s = float(d["stt_s"])
             # A changed config value is a fresh starting point chosen by the user.
@@ -69,6 +73,7 @@ class Tuner:
             return
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.path.write_text(json.dumps({
+            "version": STATE_VERSION,
             "configured_s": self.configured_s, "wait_s": self.wait_s, "stt_s": round(self.stt_s, 2),
             "converged": self.converged, "history": self.history, "gaps": self.gaps,
         }))
@@ -77,9 +82,8 @@ class Tuner:
         self.stt_s += 0.1 * (seconds - self.stt_s)
 
     def target(self) -> float:
-        """A wait that outlasts 95% of your pauses. Silence before a send is end_silence + stt + wait."""
-        needed = percentile(self.gaps, 0.95) + MARGIN_S - self.end_silence_s - self.stt_s
-        return min(MAX_WAIT_S, max(MIN_WAIT_S, needed))
+        """A wait that outlasts 95% of your pauses. It runs from the end of your speech."""
+        return min(MAX_WAIT_S, max(MIN_WAIT_S, percentile(self.gaps, 0.95) + MARGIN_S))
 
     def observe(self, gap: float) -> bool:
         """Record a gap and move the wait toward the target. True if the wait changed."""

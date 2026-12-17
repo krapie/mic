@@ -36,8 +36,9 @@ class SttConfig:
     no_speech_threshold: float = 0.6
     min_avg_logprob: float = -1.0
     max_compression_ratio: float = 2.4
-    # Log words Whisper was less sure of than this (0 to 1). 0 turns it off.
-    mark_unsure_below: float = 0.5
+    # Log words Whisper was less sure of than this (0 to 1), for example 0.5. 0 = off: it adds about
+    # 0.65 s to every transcription.
+    mark_unsure_below: float = 0.0
 
 
 @dataclass
@@ -49,6 +50,8 @@ class KeywordConfig:
     )
     # Said at the END of an utterance: strips the keyword and presses Enter.
     send: list[str] = field(default_factory=lambda: ["send", "send it"])
+    # Send phrases that only count as the whole utterance, so "메일 보내줘" is typed as text.
+    send_alone: list[str] = field(default_factory=lambda: ["보내줘", "전송해줘"])
     # Only when it is the whole utterance: clears the input line.
     cancel: list[str] = field(
         default_factory=lambda: [
@@ -76,7 +79,9 @@ class KeywordConfig:
     send_mode: str = "trailing"
     # Press Enter this many seconds after the last utterance ended (0 = off, only "send" submits).
     # Say "cancel" / "discard" inside this window to throw the pending text away instead.
-    auto_send_s: float = 3.0
+    auto_send_s: float = 3.0  # silence after you stop speaking before the text is sent
+    # The text must have been on screen this long before it is sent, so Esc or a click can still stop it.
+    auto_send_min_visible_s: float = 0.8
     # Learn auto_send_s from your own pauses; the value above is only the starting point.
     auto_send_adaptive: bool = True
     # Seconds of inactivity before ACTIVE falls back to IDLE (wake_required only).
@@ -101,7 +106,7 @@ class OutputConfig:
     focus_keys: list[str] = field(default_factory=list)
     clear_keys: list[str] = field(default_factory=lambda: ["ctrl+u"])
     restore_clipboard: bool = True
-    submit_delay_s: float = 0.15
+    submit_delay_s: float = 0.05
     # Events mode only: pause after asking the controller to focus the Claude input.
     pre_inject_s: float = 0.3
 
