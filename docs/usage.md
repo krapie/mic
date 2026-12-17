@@ -29,5 +29,4 @@ See [vscode.md](vscode.md).
 
 ## Feedback
 
-In VS Code the status bar shows what mic is doing (see [vscode.md](vscode.md)). `ui.sounds` turns the
-audio cues (wake, submit, mute, errors) on or off.
+mic makes no sounds. In VS Code the status bar shows what it is doing (see [vscode.md](vscode.md)).

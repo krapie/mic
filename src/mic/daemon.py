@@ -7,7 +7,6 @@ import json
 import os
 import queue
 import signal
-import subprocess
 import sys
 import threading
 import time
@@ -26,16 +25,6 @@ STATE_DIR = Path(os.environ.get("MIC_STATE_DIR") or Path.home() / ".cache" / "mi
 ALREADY_RUNNING = 75  # exit code: another mic daemon holds the lock
 EVENT_PREFIX = "@@mic "  # events mode: one JSON object per stdout line after this prefix
 PID_FILE = STATE_DIR / "daemon.pid"
-
-_SOUNDS = {
-    "wake": "Tink",
-    "submit": "Pop",
-    "clear": "Funk",
-    "mute": "Bottle",
-    "unmute": "Glass",
-    "error": "Basso",
-}
-
 
 def log(msg: str) -> None:
     print(f"{time.strftime('%H:%M:%S')} {msg}", flush=True)
@@ -140,30 +129,21 @@ class Daemon:
             self.handle_control(line)
         self._stop.set()  # stdin closed: the controller is gone, do not linger with an open mic
 
-    # -- feedback --------------------------------------------------------
-    def _sound(self, name: str) -> None:
-        if self.cfg.ui.sounds and name in _SOUNDS:
-            path = f"/System/Library/Sounds/{_SOUNDS[name]}.aiff"
-            subprocess.Popen(["afplay", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-
     def toggle_mute(self, *_args) -> None:
         if self.dictation.soft_muted:  # soft mute: toggling means "listen again"
             self.dictation.soft_muted = False
             log("🎙  unmuted (soft mute off)")
-            self._sound("unmute")
             self.emit("state", muted=False)
             return
         if self.muted.is_set():
             self.muted.clear()
             self._unmuted.set()
             log("🎙  unmuted")
-            self._sound("unmute")
             self.emit("state", muted=False)
         else:
             self.muted.set()
             self._unmuted.clear()
             log("🔇 muted (microphone stream stopped)")
-            self._sound("mute")
             self.emit("state", muted=True)
 
     def force_stop(self) -> None:
@@ -181,12 +161,10 @@ class Daemon:
         for a in actions:
             try:
                 if a.kind == "wake":
-                    self._sound("wake")
                     self.emit("wake")
                 elif a.kind == "mute":
                     if a.text == "soft":
                         log("🔇 soft-muted: only 'Hey Claude, mic on' is heard now")
-                        self._sound("mute")
                         self.emit("state", muted=True, soft=True)
                     elif not self.muted.is_set():
                         self.toggle_mute()
@@ -200,7 +178,6 @@ class Daemon:
                     self.emit("command", name=a.text)
                 elif a.kind == "unmute":
                     log("🎙  unmuted by voice")
-                    self._sound("unmute")
                     self.emit("state", muted=False)
                 elif a.kind == "type":
                     log(f"⌨  type: {a.text!r}" if self.cfg.ui.log_transcripts else "⌨  type")
@@ -211,7 +188,6 @@ class Daemon:
                               pending_s=self.cfg.keywords.auto_send_s)
                 elif a.kind == "submit":
                     log("↵  submit (auto, after pause)" if a.text == "auto" else "↵  submit")
-                    self._sound("submit")
                     if self.injector:
                         self._before_inject()
                         self.injector.submit()
@@ -220,14 +196,12 @@ class Daemon:
                 elif a.kind == "interrupt":
                     log("⏹  stop (Esc)")
                     self.emit("interrupting")  # so the controller does not take our own Esc for yours
-                    self._sound("clear")
                     if self.injector:
                         self._before_inject()
                         self.injector.interrupt()
                     self.emit("cleared")  # also ends the controller's send countdown
                 elif a.kind == "clear":
                     log("⌫  clear input")
-                    self._sound("clear")
                     if self.injector:
                         self._before_inject()
                         self.injector.clear(self.cfg.output.clear_keys)
@@ -236,7 +210,6 @@ class Daemon:
                 self.dictation.buffer_nonempty = False  # nothing was delivered
                 log(f"✗ {e}")
                 if not isinstance(e, WindowNotFocused):
-                    self._sound("error")
                     self.emit("error", message=str(e))
 
     # -- STT worker ------------------------------------------------------
@@ -368,7 +341,6 @@ class Daemon:
             if not accessibility_trusted():
                 log("✗ Accessibility permission missing: paste mode cannot press keys. "
                     "Grant it to the app that launched this (System Settings, Privacy & Security, Accessibility).")
-        self._sound("unmute")
         if self.events:
             threading.Thread(target=self._control_loop, daemon=True).start()
         stream.start()

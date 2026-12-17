@@ -56,6 +56,5 @@ submit_delay_s = 0.15
 pre_inject_s = 0.3      # --events mode only: wait after asking VS Code to focus the Claude input
 
 [ui]
-sounds = true
 mute_hotkey = ""       # e.g. "<ctrl>+<alt>+m" (needs Input Monitoring permission)
 log_transcripts = true # false keeps transcripts out of the log

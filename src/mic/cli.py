@@ -112,7 +112,7 @@ def cmd_check(args, cfg) -> int:
         print(f"mic: {dev['name']}")
     except Exception as e:
         print(f"mic: ✗ {e}")
-    for tool in ("ffmpeg", "tmux", "afplay"):
+    for tool in ("ffmpeg", "tmux"):
         found = subprocess.run(["which", tool], capture_output=True).returncode == 0
         print(f"{tool}: {'ok' if found else 'missing'}")
     if cfg.output.tmux_target:

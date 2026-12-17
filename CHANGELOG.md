@@ -2,6 +2,10 @@
 
 Notable changes to the daemon and the VS Code extension. Versions follow the extension's tags.
 
+## Unreleased
+
+- mic no longer plays any sound. The `ui.sounds` setting is gone.
+
 ## 0.5.5
 
 - The extension sets mic up for you: it offers to download the daemon and install its dependencies.

@@ -108,7 +108,6 @@ class OutputConfig:
 
 @dataclass
 class UiConfig:
-    sounds: bool = True
     # pynput hotkey syntax, e.g. "<ctrl>+<alt>+m". Empty disables the global hotkey.
     mute_hotkey: str = ""
     log_transcripts: bool = True
