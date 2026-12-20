@@ -20,11 +20,15 @@ from .keywords import Action, Dictation
 from .pauses import CUTOFF_MAX_GAP_S, RESUME_AFTER_SEND_S, Tuner
 from .segmenter import CHUNK_BYTES, CHUNK_SAMPLES, SAMPLE_RATE, Segmenter
 from .stt import Transcriber, pcm16_to_float32, rms
+from .textfix import apply_replacements
+from .vocab import workspace_terms
 
 STATE_DIR = Path(os.environ.get("MIC_STATE_DIR") or Path.home() / ".cache" / "mic")
 ALREADY_RUNNING = 75  # exit code: another mic daemon holds the lock
 EVENT_PREFIX = "@@mic "  # events mode: one JSON object per stdout line after this prefix
 PID_FILE = STATE_DIR / "daemon.pid"
+PERMISSION_FILE = STATE_DIR / "permission-pending"  # written by the Claude Code hook (see hooks.py)
+PERMISSION_MAX_AGE_S = 15 * 60
 
 def log(msg: str) -> None:
     print(f"{time.strftime('%H:%M:%S')} {msg}", flush=True)
@@ -70,6 +74,7 @@ class Daemon:
         self._last_stt_s = 0.0
         self._pending = 0  # utterances queued or being transcribed
         self._speaking = False
+        self._workspace = ""
         self._stopped_at = 0.0  # utterances that ended before a force stop are thrown away
         self._lock = threading.Lock()  # guards dictation state, counters and the injector
         self._stop = threading.Event()
@@ -110,6 +115,8 @@ class Daemon:
             self.toggle_mute()
         elif cmd == "window":
             self._window_focused = arg.strip() == "1"
+        elif cmd == "workspace":
+            self.set_workspace(arg.strip())
         elif cmd == "forcestop":
             self.force_stop()
         elif cmd == "cancel":
@@ -121,11 +128,43 @@ class Daemon:
             with self._lock:
                 if self.dictation.buffer_nonempty:
                     self.dictation.buffer_nonempty = False
-                    if self.cfg.keywords.wake_required:
-                        self.dictation.active = False
                     self._apply([Action("submit")])
+                    self.dictation.after_submit(time.time())
         elif cmd == "quit":
             self._stop.set()
+
+    def set_workspace(self, path: str) -> None:
+        """The focused window's folder: its file names help Whisper hear your project's words."""
+        if not self.cfg.stt.workspace_vocab or path == self._workspace:
+            return
+        self._workspace = path
+        terms = workspace_terms(path, self.cfg.stt.workspace_vocab_limit)
+        self.transcriber.vocab = terms
+        if terms:
+            log(f"📖 vocabulary from {Path(path).name}: {', '.join(terms[:8])}{' ...' if len(terms) > 8 else ''}")
+
+    @staticmethod
+    def permission_pending() -> bool:
+        try:
+            return time.time() - PERMISSION_FILE.stat().st_mtime < PERMISSION_MAX_AGE_S
+        except OSError:
+            return False
+
+    def _approval(self, choice: str) -> None:
+        out = self.cfg.output
+        if out.approval_needs_hook and not self.permission_pending():
+            log("✗ approval ignored: Claude Code is not asking for permission "
+                "(if it is, run `mic hooks install` once and restart your sessions)")
+            return
+        key = {"approve": out.approve_key, "always": out.approve_always_key, "deny": out.deny_key}[choice]
+        log(f"✔ {choice}: pressing {key}")
+        if choice == "deny":
+            self.emit("interrupting")
+        if self.injector:
+            self._before_inject()
+            self.injector.press(key)
+        PERMISSION_FILE.unlink(missing_ok=True)
+        self.emit("approval", choice=choice)
 
     def _control_loop(self) -> None:
         for line in sys.stdin:
@@ -178,7 +217,15 @@ class Daemon:
                             raise WindowNotFocused("VS Code is not the focused window")
                         if self.injector:
                             self.injector.press("cmd+`")
+                    elif a.text == "next_mode":
+                        if self._window_focused is False:
+                            raise WindowNotFocused("VS Code is not the focused window")
+                        if self.injector:
+                            self._before_inject()
+                            self.injector.press("shift+tab")
                     self.emit("command", name=a.text)
+                    if a.text.startswith("goto_session:"):
+                        time.sleep(0.4)  # let the other tab take focus before anything is typed
                 elif a.kind == "unmute":
                     log("🎙  unmuted by voice")
                     self.emit("state", muted=False)
@@ -209,6 +256,19 @@ class Daemon:
                         self._before_inject()
                         self.injector.interrupt()
                     self.emit("cleared")  # also ends the controller's send countdown
+                elif a.kind == "approval":
+                    self._approval(a.text)
+                elif a.kind == "undo":
+                    log("⌫  undo last sentence")
+                    if self.injector:
+                        self._before_inject()
+                        self.injector.clear(self.cfg.output.clear_keys)
+                        if a.text:
+                            self.injector.type(a.text)
+                    if a.text:
+                        self.emit("typed", text="", pending_s=self._send_in())
+                    else:
+                        self.emit("cleared")
                 elif a.kind == "clear":
                     log("⌫  clear input")
                     if self.injector:
@@ -270,6 +330,7 @@ class Daemon:
         self._last_stt_s = dt
         if self.tuner:
             self.tuner.stt_time(dt)
+        text = apply_replacements(text, self.cfg.stt.replacements)
         if not text:
             return False
         if self.dictation.soft_muted:  # keep what was said out of the log and the events

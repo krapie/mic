@@ -6,7 +6,9 @@ After you stop speaking, mic waits `keywords.auto_send_s` (3 seconds by default)
 The wait is counted from the end of your speech, so it overlaps the transcription instead of adding to
 it. The text always stays on screen for `keywords.auto_send_min_visible_s` (0.8 seconds) first, so Esc
 or a click can still stop it. That makes about 3 seconds from the end of your sentence to the send.
-Saying "send" or, alone, "보내줘" sends immediately.
+Saying "send" or, alone, "보내줘" sends immediately. A sentence that ends like a request ("~줘",
+"~주세요", "please", "thanks", see `keywords.cue_endings`) uses the shorter `keywords.auto_send_cue_s`
+(1 second) instead, and so does a "slash ..." command. Set it to 0 to turn that off.
 
 The wait tunes itself while you use mic. It measures the silences inside your dictation, and if you
 resume within 2 seconds of an automatic send (without the wake phrase, and after a pause shorter than 6

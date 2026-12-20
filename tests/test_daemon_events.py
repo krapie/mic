@@ -207,3 +207,113 @@ def test_latency_lines_are_logged(capsys):
     err = capsys.readouterr().out
     assert "typed 2.0s after you stopped (stt 1.4s)" in err
     assert "sent 2.0s after you stopped (wait 3.0s)" in err
+
+
+class FakeInjector:
+    def __init__(self):
+        self.calls = []
+
+    def type(self, text):
+        self.calls.append(("type", text))
+
+    def press(self, combo):
+        self.calls.append(("press", combo))
+
+    def clear(self, keys):
+        self.calls.append(("clear", tuple(keys)))
+
+    def submit(self):
+        self.calls.append(("submit",))
+
+    def interrupt(self):
+        self.calls.append(("interrupt",))
+
+
+def with_injector(monkeypatch, tmp_path):
+    from mic import daemon
+
+    monkeypatch.setattr(daemon, "PERMISSION_FILE", tmp_path / "permission-pending")
+    d = make(None)
+    d.injector = FakeInjector()
+    return d, daemon
+
+
+def test_approval_needs_an_open_permission_prompt(monkeypatch, tmp_path, capsys):
+    d, daemon = with_injector(monkeypatch, tmp_path)
+    d._apply([Action("approval", "approve")])
+    assert d.injector.calls == []  # nothing pending: no stray "1" typed into the chat
+    assert "approval ignored" in capsys.readouterr().out
+    daemon.PERMISSION_FILE.write_text("1")
+    d._apply([Action("approval", "approve")])
+    assert d.injector.calls == [("press", "1")]
+    assert not daemon.PERMISSION_FILE.exists()
+    daemon.PERMISSION_FILE.write_text("1")
+    d._apply([Action("approval", "always")])
+    assert d.injector.calls[-1] == ("press", "2")
+
+
+def test_deny_presses_esc_and_announces_it(monkeypatch, tmp_path, capsys):
+    d, daemon = with_injector(monkeypatch, tmp_path)
+    daemon.PERMISSION_FILE.write_text("1")
+    d._apply([Action("approval", "deny")])
+    assert d.injector.calls == [("press", "esc")]
+    names = [e["event"] for e in events(capsys.readouterr().out)]
+    assert names.index("interrupting") < names.index("approval")
+
+
+def test_stale_permission_marker_is_ignored(monkeypatch, tmp_path):
+    import os
+    import time
+
+    d, daemon = with_injector(monkeypatch, tmp_path)
+    daemon.PERMISSION_FILE.write_text("1")
+    old = time.time() - 3600
+    os.utime(daemon.PERMISSION_FILE, (old, old))
+    assert d.permission_pending() is False
+
+
+def test_undo_retypes_what_is_left(monkeypatch, tmp_path):
+    d, _ = with_injector(monkeypatch, tmp_path)
+    d._apply([Action("undo", "first part")])
+    assert d.injector.calls == [("clear", ("cmd+a", "backspace")), ("type", "first part")]
+    d.injector.calls.clear()
+    d._apply([Action("undo", "")])
+    assert d.injector.calls == [("clear", ("cmd+a", "backspace"))]
+
+
+def test_next_mode_and_goto_session(monkeypatch, tmp_path, capsys):
+    d, _ = with_injector(monkeypatch, tmp_path)
+    monkeypatch.setattr("time.sleep", lambda *_: None)
+    d._apply([Action("command", "next_mode"), Action("command", "goto_session:2")])
+    assert d.injector.calls == [("press", "shift+tab")]
+    cmds = [e["name"] for e in events(capsys.readouterr().out) if e["event"] == "command"]
+    assert cmds == ["next_mode", "goto_session:2"]
+
+
+def test_workspace_command_feeds_the_prompt(tmp_path, monkeypatch):
+    d = make(None)
+    (tmp_path / "billing").mkdir()
+    (tmp_path / "billing" / "invoice.py").write_text("")
+    d.handle_control(f"workspace {tmp_path}")
+    assert "billing" in d.transcriber.vocab
+    assert "billing" in d.transcriber.prompt() and d.cfg.stt.initial_prompt.split(",")[0] in d.transcriber.prompt()
+    d.cfg.stt.workspace_vocab = False
+    d.transcriber.vocab = []
+    d.handle_control(f"workspace {tmp_path}/billing")
+    assert d.transcriber.vocab == []
+
+
+def test_replacements_apply_to_transcripts(monkeypatch):
+    d = make(None)
+    d.cfg.stt.replacements = {"clod code": "Claude Code"}
+    monkeypatch.setattr(d.transcriber, "transcribe", lambda audio: "open clod code")
+    import numpy as np
+
+    from mic import daemon
+
+    monkeypatch.setattr(daemon, "rms", lambda a: 1.0)
+    monkeypatch.setattr(daemon, "pcm16_to_float32", lambda b: np.ones(1600, dtype=np.float32))
+    seen = []
+    monkeypatch.setattr(d.dictation, "feed", lambda text, now, spoke_at=None: seen.append(text) or [])
+    d._process(b"x", 1.0, 2.0)
+    assert seen == ["open Claude Code"]

@@ -2,7 +2,7 @@
   "name": "mic-voice",
   "displayName": "mic for Claude Code",
   "description": "Talk to Claude Code. Local, always-on voice dictation: say \"Hey Claude\", it types and sends. English and Korean.",
-  "version": "0.5.7",
+  "version": "0.6.0",
   "publisher": "krapie",
   "license": "MIT",
   "engines": {
@@ -31,6 +31,10 @@
       {
         "command": "mic.setup",
         "title": "mic: Set up (download the voice engine)"
+      },
+      {
+        "command": "mic.installHooks",
+        "title": "mic: Install Claude Code hooks (voice approve, finished indicator)"
       },
       {
         "command": "mic.start",
@@ -155,6 +159,17 @@
             "media": {
               "markdown": "media/walkthrough/talk.md"
             }
+          },
+          {
+            "id": "mic.step.approve",
+            "title": "Approve by voice",
+            "description": "Say \"approve\" or \"deny\" when Claude asks.\n[Install the hooks](command:mic.installHooks)",
+            "media": {
+              "markdown": "media/walkthrough/approve.md"
+            },
+            "completionEvents": [
+              "onCommand:mic.installHooks"
+            ]
           },
           {
             "id": "mic.step.control",

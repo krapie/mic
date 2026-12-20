@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0
+
+- `mic: Install Claude Code hooks`: lets mic know when Claude Code asks for permission, so you can say
+  "approve", "always allow" or "deny". The status bar shows "approval needed" and "Claude finished".
+- Voice: "session 2" goes to that tab, "next mode" presses Shift+Tab, "no wait, ..." interrupts and types.
+- The focused project's file names are sent to the daemon to help it hear your words.
+- A welcome step for approving by voice.
 ## 0.5.7
 
 - Renamed to "mic for Claude Code", with a new icon.

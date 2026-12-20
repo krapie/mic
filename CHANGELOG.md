@@ -2,6 +2,20 @@
 
 Notable changes to the daemon and the VS Code extension. Versions follow the extension's tags.
 
+## 0.6.0
+
+- Sentences ending like a request ("~줘", "~주세요", "please") are sent after about 1 second.
+- After a send you can keep talking for 30 seconds without "Hey Claude" (`conversation_s`).
+- "방금 거 지워" / "undo that" removes only the last sentence.
+- "no wait, ..." / "아니 잠깐 ..." interrupts Claude and types the rest.
+- Voice approve, always allow and deny for permission prompts, with `mic hooks install`. The status bar
+  shows "approval needed" and "Claude finished".
+- "session 2" / "두 번째 세션" goes to that tab, "session 2, run the tests" also types; "next mode" presses Shift+Tab.
+- "slash compact" types `/compact`; "at file daemon dot py" types `@daemon.py`.
+- `stt.replacements` fixes words Whisper gets wrong. File and folder names of the focused VS Code project
+  are added to the speech prompt.
+- Extension: `mic: Install Claude Code hooks` and a welcome step for it.
+
 ## 0.5.7
 
 - The extension is now called "mic for Claude Code", with a new icon and a welcome guide on first install.

@@ -26,7 +26,27 @@ Korean endings such as "으로 가 줘" are accepted.
 | "new session" ("새 세션") | New Claude Code session in a new tab |
 | "next window" ("다음 창") | Cycle VS Code windows (Cmd+backtick) |
 
+| "session 2", "second session", "두 번째 세션", "세션 2" | Go to that Claude Code tab (by position, counting all windows' groups in order) |
+| "session 2, run the tests" | Go to that tab, then type the rest (needs the comma Whisper writes after the number) |
+| "next mode" ("다음 모드") | Shift+Tab in Claude Code: cycle plan, edit and default mode |
+
 Text that has not been sent yet stays in the old session's input and is not submitted.
+
+## Approve and deny by voice
+
+When Claude Code asks for permission, say "Hey Claude, approve" ("허용"), "always allow" ("항상 허용") or
+"deny" ("거부"). mic presses `1`, `2` or Esc for you. These words only act while a permission prompt is
+open: otherwise nothing is pressed and the log says so, so a stray "1" never lands in your chat.
+
+To know that, mic needs small hooks in `~/.claude/settings.json`. Run `mic: Install Claude Code hooks`
+(or `mic hooks install` in the project folder) once and restart your Claude Code sessions. It asks first,
+keeps your other settings and saves the old file as `settings.json.mic-backup`. `mic hooks remove` undoes it.
+The hooks are plain shell commands that write two marker files in `~/.cache/mic`. With several sessions
+running at once, any session's tool call clears the "approval needed" mark, so it can disappear early.
+
+With the hooks installed the status bar also shows `approval needed` and, for 15 seconds, `Claude finished`.
+Deny presses Esc, which also stops the current turn. The keys can be changed under `[output]`
+(`approve_key`, `approve_always_key`, `deny_key`).
 
 ## Several windows
 
@@ -43,6 +63,8 @@ focused, and if the owning window closes another one takes over.
 | `mic: Send the waiting text now` | Presses Enter immediately |
 | `mic: Start listening` / `Stop the daemon` | Manage the daemon |
 | `mic: Show log` | Output panel with transcripts and daemon messages |
+| `mic: Install Claude Code hooks` | Adds the hooks behind voice approve and the status bar hints (asks first) |
+| `mic: Open the welcome guide` | The getting started pages |
 
 Bind keys in Keyboard Shortcuts, for example:
 

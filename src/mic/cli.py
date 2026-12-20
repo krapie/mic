@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import plistlib
 import subprocess
 import sys
@@ -196,6 +197,26 @@ def cmd_install_service(args, cfg) -> int:
     return 0
 
 
+def cmd_hooks(args, cfg) -> int:
+    """Add or remove the Claude Code hooks that let mic know about permission prompts."""
+    from . import hooks
+
+    path = Path(args.path) if args.path else hooks.SETTINGS
+    current = hooks.load(path)
+    if args.action == "print":
+        print(json.dumps({"hooks": hooks.desired()}, indent=2, ensure_ascii=False))
+        return 0
+    new = hooks.install(current) if args.action == "install" else hooks.remove(current)
+    if new == current:
+        print(f"{path}: nothing to change")
+        return 0
+    backup = hooks.save(path, new)
+    print(f"{path}: hooks {'installed' if args.action == 'install' else 'removed'}"
+          + (f" (old file kept as {backup})" if backup else ""))
+    print("Restart your Claude Code sessions to load them.")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="mic", description=__doc__)
     p.add_argument("--config", help="path to config.toml")
@@ -226,6 +247,11 @@ def main(argv: list[str] | None = None) -> int:
     sv = sub.add_parser("install-service", help="write a launchd agent plist")
     sv.add_argument("--print-only", action="store_true")
     sv.set_defaults(fn=cmd_install_service)
+
+    h = sub.add_parser("hooks", help="install the Claude Code hooks behind voice approve and deny")
+    h.add_argument("action", choices=["install", "remove", "print"])
+    h.add_argument("--path", help="settings file (default ~/.claude/settings.json)")
+    h.set_defaults(fn=cmd_hooks)
 
     args = p.parse_args(argv)
     cfg = load_config(args.config)

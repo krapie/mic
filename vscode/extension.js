@@ -4,7 +4,7 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { parseLine, splitLines, statusFor, clickAction, expandHome, focusUpdate, SESSION_COMMANDS, pickTab, isBusy, resolveProject } = require('./lib');
+const { parseLine, splitLines, statusFor, clickAction, expandHome, focusUpdate, SESSION_COMMANDS, pickTab, pickTabAt, fresh, isBusy, resolveProject } = require('./lib');
 
 // Windows share one daemon. These files let the focused window receive what the owner's daemon asks for.
 const SHARED = process.env.MIC_STATE_DIR || path.join(os.homedir(), '.cache', 'mic');
@@ -12,6 +12,8 @@ const FOCUS_FILE = path.join(SHARED, 'focus.json'); // which VS Code window has 
 const RELAY_FILE = path.join(SHARED, 'relay.json'); // owner -> focused window: run a command
 const CONTROL_FILE = path.join(SHARED, 'control.json'); // other window -> owner: daemon command
 const ACTIVITY_FILE = path.join(SHARED, 'activity.json'); // owner -> others: what the daemon is doing
+const PERMISSION_FILE = path.join(SHARED, 'permission-pending'); // written by the Claude Code hooks (mic hooks install)
+const DONE_FILE = path.join(SHARED, 'claude-done');
 
 const HOME = os.homedir();
 
@@ -32,6 +34,7 @@ const SELF = `${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
 let lastRelay = null;
 let lastControl = null;
 let lastFocusSent = null;
+let lastFolderSent = null;
 
 function readJson(file) {
   try {
@@ -51,13 +54,18 @@ function writeJson(file, data) {
   }
 }
 
+function localFolder() {
+  const f = vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders[0];
+  return f && f.uri.scheme === 'file' ? f.uri.fsPath : ''; // a remote path does not exist on this Mac
+}
+
 function claimFocus(focused) {
-  const update = focusUpdate(readJson(FOCUS_FILE), SELF, focused);
+  const update = focusUpdate(readJson(FOCUS_FILE), SELF, focused, localFolder());
   if (update) writeJson(FOCUS_FILE, update);
 }
 
-function runLocal(command) {
-  Promise.resolve(vscode.commands.executeCommand(command)).catch((e) =>
+function runLocal(command, ...args) {
+  Promise.resolve(vscode.commands.executeCommand(command, ...args)).catch((e) =>
     output.appendLine(`could not run ${command}: ${e}`)
   );
 }
@@ -68,8 +76,8 @@ const GROUP_NAMES = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Se
  * Move between Claude Code tabs. With only one (or a sidebar chat), step through that chat's
  * session history instead. Claude Code lists history newest first, so "previous" is its "next".
  */
-async function stepSession(step) {
-  const groups = vscode.window.tabGroups.all.map((g) => ({
+function claudeGroups() {
+  return vscode.window.tabGroups.all.map((g) => ({
     viewColumn: g.viewColumn,
     isActive: g.isActive,
     tabs: g.tabs.map((t) => ({
@@ -77,22 +85,39 @@ async function stepSession(step) {
       isActive: t.isActive,
     })),
   }));
-  const target = pickTab(groups, step);
-  if (!target) {
-    await vscode.commands.executeCommand(step > 0 ? 'claude-vscode.previousSession' : 'claude-vscode.nextSession');
-    return;
-  }
+}
+
+async function showTab(target) {
   const name = GROUP_NAMES[target.viewColumn - 1];
   if (name) await vscode.commands.executeCommand(`workbench.action.focus${name}EditorGroup`);
   await vscode.commands.executeCommand('workbench.action.openEditorAtIndex', target.index);
   await vscode.commands.executeCommand('claude-vscode.focus');
 }
 
+/** "Session 2": the second Claude Code tab. */
+async function gotoSession(n) {
+  const target = pickTabAt(claudeGroups(), Number(n));
+  if (!target) {
+    vscode.window.setStatusBarMessage(`mic: there is no Claude Code tab number ${n}`, 4000);
+    return;
+  }
+  await showTab(target);
+}
+
+async function stepSession(step) {
+  const target = pickTab(claudeGroups(), step);
+  if (!target) {
+    await vscode.commands.executeCommand(step > 0 ? 'claude-vscode.previousSession' : 'claude-vscode.nextSession');
+    return;
+  }
+  await showTab(target);
+}
+
 /** Run a command in whichever VS Code window has focus. */
-function runInFocusedWindow(command) {
+function runInFocusedWindow(command, ...args) {
   const focused = readJson(FOCUS_FILE);
-  if (!focused || !focused.window || focused.window === SELF) runLocal(command);
-  else writeJson(RELAY_FILE, { id: `${Date.now()}-${Math.random()}`, target: focused.window, command });
+  if (!focused || !focused.window || focused.window === SELF) runLocal(command, ...args);
+  else writeJson(RELAY_FILE, { id: `${Date.now()}-${Math.random()}`, target: focused.window, command, args });
 }
 
 /** Send a daemon command, through the owner window if the daemon is not ours. */
@@ -123,11 +148,22 @@ function daemonAlive() {
 }
 
 /** Every 150ms: tell our daemon whether any editor window is focused, and pick up relayed requests. */
+function mtime(file) {
+  try {
+    return fs.statSync(file).mtimeMs;
+  } catch {
+    return null;
+  }
+}
+
 function sync() {
+  const now = Date.now();
+  state.approval = fresh(mtime(PERMISSION_FILE), now, 15 * 60 * 1000);
+  state.done = !state.approval && fresh(mtime(DONE_FILE), now, 15 * 1000);
   const relay = readJson(RELAY_FILE);
   if (relay && relay.id !== lastRelay) {
     lastRelay = relay.id;
-    if (relay.target === SELF) runLocal(relay.command);
+    if (relay.target === SELF) runLocal(relay.command, ...(relay.args || []));
   }
   if (!child) {
     const activity = state.other && readJson(ACTIVITY_FILE);
@@ -143,6 +179,11 @@ function sync() {
   if (state.ready && any !== lastFocusSent) {
     lastFocusSent = any;
     send(`window ${any}`);
+  }
+  const folder = (focus && focus.folder) || '';
+  if (state.ready && folder !== lastFolderSent) {
+    lastFolderSent = folder;
+    if (folder) send(`workspace ${folder}`);
   }
   const ctl = readJson(CONTROL_FILE);
   if (ctl && ctl.id !== lastControl) {
@@ -216,6 +257,7 @@ function handleEvent(ev) {
       state.other = false;
       state.muted = !!ev.muted;
       lastFocusSent = null; // sync() sends the current value
+      lastFolderSent = null;
       render();
       break;
     case 'already_running':
@@ -246,6 +288,7 @@ function handleEvent(ev) {
     case 'command':
       setPending(0);
       if (SESSION_COMMANDS[ev.name]) runInFocusedWindow(SESSION_COMMANDS[ev.name]);
+      else if (ev.name.startsWith('goto_session:')) runInFocusedWindow('mic.gotoSession', Number(ev.name.split(':')[1]));
       break;
     case 'submitted':
     case 'cleared':
@@ -448,6 +491,30 @@ function stop() {
   }, 1500);
 }
 
+/** Add the Claude Code hooks that tell mic about permission prompts. Asks first: it edits ~/.claude/settings.json. */
+async function installHooks() {
+  const yes = 'Install hooks';
+  const pick = await vscode.window.showWarningMessage(
+    'mic will add a few small shell hooks to ~/.claude/settings.json so it knows when Claude Code asks for ' +
+      'permission and when it is done. Your other settings stay as they are and the old file is kept as ' +
+      'settings.json.mic-backup.',
+    { modal: true },
+    yes
+  );
+  if (pick !== yes) return;
+  if (!hasProject()) {
+    vscode.window.showErrorMessage('mic: set mic up first (mic: Set up), then install the hooks.');
+    return;
+  }
+  try {
+    await run(findUv(), ['run', 'mic', 'hooks', 'install'], projectDir());
+    vscode.window.showInformationMessage('mic: hooks installed. Restart your Claude Code sessions to load them.');
+  } catch (e) {
+    output.show();
+    vscode.window.showErrorMessage(`mic: could not install the hooks (${e.message}). See the mic log.`);
+  }
+}
+
 function activate(context) {
   output = vscode.window.createOutputChannel('mic');
   statusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
@@ -460,6 +527,8 @@ function activate(context) {
   reg('mic.stop', stop);
   reg('mic.setup', setup);
   reg('mic.toggleMute', () => control('toggle'));
+  reg('mic.gotoSession', gotoSession);
+  reg('mic.installHooks', installHooks);
   reg('mic.nextSession', () => stepSession(1));
   reg('mic.previousSession', () => stepSession(-1));
   reg('mic.mute', () => control('mute'));

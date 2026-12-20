@@ -48,7 +48,7 @@ def test_bare_claude_does_not_wake():
 
 
 def test_returns_to_idle_after_send():
-    d = Dictation(KeywordConfig())
+    d = Dictation(KeywordConfig(conversation_s=0))
     run(d, "Hey Claude, hello send")
     assert run(d, "아무 말이나") == [[]]
 
@@ -110,7 +110,7 @@ def test_punctuation_only_utterance_ignored():
 
 
 def test_auto_send_after_pause():
-    d = Dictation(KeywordConfig(auto_send_s=3.0))
+    d = Dictation(KeywordConfig(auto_send_s=3.0, conversation_s=0))
     d.feed("Hey Claude, fix the bug", now=10.0)
     assert d.tick(12.0) == []  # still inside the window
     acts = d.tick(13.1)
@@ -260,3 +260,121 @@ def test_korean_send_phrase_only_counts_alone():
     assert run(d, "Hey Claude, 이 메일 보내줘")[0][-1] == ("type", "이 메일 보내줘")
     d = Dictation(KeywordConfig())
     assert run(d, "Hey Claude, 보내줘") == [[("wake",)]]  # nothing waiting, so nothing is sent
+
+
+# -- faster thinking-to-Claude features --------------------------------------------------------
+def editor(**kw):
+    d = Dictation(KeywordConfig(**kw))
+    d.commands_enabled = True
+    return d
+
+
+def test_request_ending_is_sent_sooner():
+    d = Dictation(KeywordConfig(auto_send_s=3.0))
+    d.feed("Hey Claude, 테스트 돌려줘", now=10.0, spoke_at=9.0)
+    assert d.tick(10.7) == []  # the text stays visible for 0.8s first
+    assert [a.kind for a in d.tick(10.9)] == ["submit"]
+
+
+def test_plain_sentence_keeps_the_long_wait():
+    d = Dictation(KeywordConfig(auto_send_s=3.0))
+    d.feed("Hey Claude, the build is red", now=10.0, spoke_at=9.0)
+    assert d.tick(11.0) == []
+    assert [a.kind for a in d.tick(12.1)] == ["submit"]
+
+
+def test_please_cue_and_cue_off():
+    d = Dictation(KeywordConfig(auto_send_s=3.0))
+    d.feed("Hey Claude, run the tests please", now=10.0, spoke_at=9.0)
+    assert d.send_in(10.0) == pytest.approx(0.8)
+    d = Dictation(KeywordConfig(auto_send_s=3.0, auto_send_cue_s=0))
+    d.feed("Hey Claude, run the tests please", now=10.0, spoke_at=9.0)
+    assert d.send_in(10.0) == pytest.approx(2.0)
+
+
+def test_conversation_continues_without_wake_phrase():
+    d = Dictation(KeywordConfig(conversation_s=30))
+    d.feed("Hey Claude, fix the bug", now=10.0)
+    d.tick(14.0)  # auto send
+    assert [a.kind for a in d.feed("and now the tests", now=20.0)] == ["type"]
+    assert d.feed("ignored", now=100.0) == []  # conversation window over
+
+
+def test_wake_phrase_still_works_after_conversation_ends():
+    d = Dictation(KeywordConfig(conversation_s=30))
+    d.feed("Hey Claude, hi send", now=10.0)
+    assert d.feed("hello", now=100.0) == []
+    assert [a.kind for a in d.feed("Hey Claude, hello", now=101.0)] == ["wake", "type"]
+
+
+def test_undo_removes_last_sentence_only():
+    d = Dictation(KeywordConfig())
+    d.feed("Hey Claude, first part", now=1.0)
+    d.feed("second part", now=2.0)
+    acts = d.feed("undo that", now=3.0)
+    assert [(a.kind, a.text) for a in acts] == [("undo", "first part")]
+    assert d.buffer_nonempty
+    acts = d.feed("방금 거 지워줘", now=4.0)
+    assert [(a.kind, a.text) for a in acts] == [("undo", "")]
+    assert not d.buffer_nonempty
+    assert d.feed("undo", now=5.0) == []  # nothing left
+
+
+def test_redirect_interrupts_then_types():
+    d = editor()
+    acts = d.feed("Hey Claude, no wait, use the other file", now=1.0)
+    assert [(a.kind, a.text) for a in acts] == [("wake", ""), ("interrupt", ""), ("type", "use the other file")]
+    acts = d.feed("아니 잠깐 그 파일 말고", now=2.0)
+    assert [a.kind for a in acts] == ["interrupt", "type"]
+
+
+def test_redirect_alone_is_just_text():
+    d = editor()
+    acts = d.feed("Hey Claude, no wait", now=1.0)
+    assert [(a.kind, a.text) for a in acts] == [("wake", ""), ("type", "no wait")]
+
+
+def test_approval_phrases_only_in_editor_mode_and_whole_utterance():
+    d = editor()
+    assert [(a.kind, a.text) for a in d.feed("Hey Claude, approve", now=1.0)] == [("wake", ""), ("approval", "approve")]
+    assert [(a.kind, a.text) for a in d.feed("항상 허용", now=2.0)] == [("approval", "always")]
+    assert [(a.kind, a.text) for a in d.feed("deny", now=3.0)] == [("approval", "deny")]
+    assert d.feed("allow the build to run first", now=4.0)[0].kind == "type"
+    plain = Dictation(KeywordConfig())
+    assert [a.kind for a in plain.feed("Hey Claude, approve", now=1.0)] == ["wake", "type"]
+
+
+@pytest.mark.parametrize("said,n", [
+    ("session 2", 2), ("Second session", 2), ("두 번째 세션", 2), ("세션 3", 3), ("3번 세션으로 가 줘", 3),
+    ("go to session three", 3),
+])
+def test_go_to_numbered_session(said, n):
+    d = editor()
+    acts = d.feed("Hey Claude, " + said, now=1.0)
+    assert [(a.kind, a.text) for a in acts][-1] == ("command", f"goto_session:{n}")
+
+
+def test_session_then_text_needs_a_comma():
+    d = editor()
+    acts = d.feed("Hey Claude, session 2, run the tests", now=1.0)
+    assert [(a.kind, a.text) for a in acts] == [("wake", ""), ("command", "goto_session:2"), ("type", "run the tests")]
+    acts = d.feed("session 2 was slow today", now=2.0)
+    assert [a.kind for a in acts] == ["type"]
+
+
+def test_next_mode_command():
+    d = editor()
+    assert [(a.kind, a.text) for a in d.feed("Hey Claude, next mode", now=1.0)][-1] == ("command", "next_mode")
+
+
+def test_slash_command_and_file_mention():
+    d = editor()
+    acts = d.feed("Hey Claude, slash compact", now=1.0, spoke_at=1.0)
+    assert [(a.kind, a.text) for a in acts][-1] == ("type", "/compact")
+    assert d.send_in(1.0) == pytest.approx(1.0)  # a slash command goes out quickly
+    d = editor()
+    acts = d.feed("Hey Claude, look at file daemon dot py please", now=1.0)
+    assert [(a.kind, a.text) for a in acts][-1] == ("type", "look @daemon.py please")
+    d = editor()
+    acts = d.feed("Hey Claude, fix a bug", now=1.0)  # "at" alone is not a mention
+    assert acts[-1].text == "fix a bug"

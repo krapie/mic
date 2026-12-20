@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { resolveProject, isBusy, pickTab, SESSION_COMMANDS, focusUpdate, parseLine, splitLines, statusFor, clickAction, expandHome } = require('../lib');
+const { resolveProject, isBusy, pickTab, SESSION_COMMANDS, focusUpdate, pickTabAt, fresh, parseLine, splitLines, statusFor, clickAction, expandHome } = require('../lib');
 
 test('parseLine reads events and ignores log lines', () => {
   assert.deepStrictEqual(parseLine('@@mic {"event":"state","muted":true}'), { event: 'state', muted: true });
@@ -97,4 +97,37 @@ test('resolveProject: setting, then an existing install, then the default for a 
   assert.strictEqual(resolveProject('', '/h', has('/h/Downloads/mic/pyproject.toml', '/h/mic/pyproject.toml')), '/h/Downloads/mic');
   assert.strictEqual(resolveProject('', '/h', has('/h/mic/pyproject.toml')), '/h/mic');
   assert.strictEqual(resolveProject('', '/h', has()), '/h/mic');
+});
+
+test('pickTabAt picks the nth Claude tab across groups', () => {
+  const groups = [
+    { viewColumn: 1, isActive: true, tabs: [{ isClaude: false }, { isClaude: true }, { isClaude: true }] },
+    { viewColumn: 2, isActive: false, tabs: [{ isClaude: true }] },
+  ];
+  assert.deepStrictEqual(pickTabAt(groups, 1), { viewColumn: 1, index: 1 });
+  assert.deepStrictEqual(pickTabAt(groups, 3), { viewColumn: 2, index: 0 });
+  assert.strictEqual(pickTabAt(groups, 4), null);
+  assert.strictEqual(pickTabAt([], 1), null);
+});
+
+test('fresh: marker files expire', () => {
+  assert.strictEqual(fresh(null, 1000, 500), false);
+  assert.strictEqual(fresh(900, 1000, 500), true);
+  assert.strictEqual(fresh(400, 1000, 500), false);
+  assert.strictEqual(fresh(2000, 1000, 500), false); // a clock jump must not keep it alive
+});
+
+test('focusUpdate carries the workspace folder when there is one', () => {
+  assert.deepStrictEqual(focusUpdate(null, 'a', true, '/work/app'), { window: 'a', folder: '/work/app' });
+  assert.deepStrictEqual(focusUpdate(null, 'a', true, ''), { window: 'a' });
+});
+
+test('status bar shows what Claude Code is waiting for, below mic activity', () => {
+  const on = { running: true, ready: true };
+  assert.match(statusFor({ ...on, approval: true }).text, /approval needed/);
+  assert.match(statusFor({ ...on, done: true }).text, /Claude finished/);
+  assert.match(statusFor({ ...on, approval: true, phase: 'hearing' }).text, /hearing/);
+  assert.match(statusFor({ ...on, approval: true, muted: true }).text, /muted/);
+  assert.match(statusFor({ other: true, running: false, approval: true }).text, /approval needed/);
+  assert.strictEqual(statusFor(on).text, '$(mic) mic');
 });

@@ -39,6 +39,11 @@ class SttConfig:
     # Log words Whisper was less sure of than this (0 to 1), for example 0.5. 0 = off: it adds about
     # 0.65 s to every transcription.
     mark_unsure_below: float = 0.0
+    # Fixed fixes for words Whisper keeps getting wrong: {"wrong": "right"}, whole words, any case.
+    replacements: dict[str, str] = field(default_factory=dict)
+    # Add file and folder names of the focused VS Code workspace to the prompt, so they are heard right.
+    workspace_vocab: bool = True
+    workspace_vocab_limit: int = 30
 
 
 @dataclass
@@ -86,6 +91,27 @@ class KeywordConfig:
     auto_send_adaptive: bool = True
     # Seconds of inactivity before ACTIVE falls back to IDLE (wake_required only).
     active_timeout_s: float = 20.0
+    # After a send you can keep talking without "Hey Claude" for this long (0 = wake phrase every time).
+    conversation_s: float = 30.0
+    # A sentence that ends like a request ("... 해줘", "... please") is sent after this shorter wait.
+    auto_send_cue_s: float = 1.0
+    cue_endings: list[str] = field(
+        default_factory=lambda: ["줘", "주세요", "부탁해", "부탁합니다", "please", "thanks"]
+    )
+    # Whole utterance: removes the last sentence you said and keeps the ones before it.
+    undo_last: list[str] = field(
+        default_factory=lambda: [
+            "undo", "undo that", "undo last", "delete last sentence", "방금 거 지워", "방금 말한 거 지워",
+            "마지막 문장 지워",
+        ]
+    )
+    # Start of an utterance followed by more words: presses Esc, then types the rest.
+    redirect: list[str] = field(default_factory=lambda: ["no wait", "actually stop", "아니 잠깐", "잠깐만"])
+    # Whole utterance, only when Claude Code is asking for permission (see `mic hooks`).
+    approve: list[str] = field(default_factory=lambda: ["approve", "allow", "allow it", "허용", "승인"])
+    approve_always: list[str] = field(default_factory=lambda: ["always allow", "allow always", "항상 허용", "계속 허용"])
+    deny: list[str] = field(default_factory=lambda: ["deny", "reject", "거부", "거절"])
+    next_mode: list[str] = field(default_factory=lambda: ["next mode", "cycle mode", "다음 모드", "모드 전환"])
 
 
 @dataclass
@@ -109,6 +135,12 @@ class OutputConfig:
     submit_delay_s: float = 0.05
     # Events mode only: pause after asking the controller to focus the Claude input.
     pre_inject_s: float = 0.3
+    # Keys for the Claude Code permission prompt: yes, yes and don't ask again, no.
+    approve_key: str = "1"
+    approve_always_key: str = "2"
+    deny_key: str = "esc"
+    # Only press them while the Notification hook says a permission prompt is open.
+    approval_needs_hook: bool = True
 
 
 @dataclass

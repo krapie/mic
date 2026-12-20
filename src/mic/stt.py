@@ -57,6 +57,12 @@ class Transcriber:
     def __init__(self, cfg: SttConfig):
         self.cfg = cfg
         self.unsure: list[tuple[str, float]] = []  # doubtful words of the last transcription
+        self.vocab: list[str] = []  # words from the focused workspace, added to the prompt
+
+    def prompt(self) -> str | None:
+        extra = ", ".join(self.vocab)
+        text = f"{self.cfg.initial_prompt}, {extra}" if self.cfg.initial_prompt and extra else self.cfg.initial_prompt or extra
+        return text[:600] or None  # Whisper only reads the last ~220 tokens of a prompt
 
     def warm_up(self) -> None:
         self.transcribe(np.zeros(16000, dtype=np.float32), force=True)
@@ -73,7 +79,7 @@ class Transcriber:
             audio,
             path_or_hf_repo=self.cfg.model,
             language=lang,
-            initial_prompt=self.cfg.initial_prompt or None,
+            initial_prompt=self.prompt(),
             condition_on_previous_text=False,
             temperature=0.0,
             fp16=True,

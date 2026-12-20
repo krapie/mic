@@ -19,6 +19,12 @@ language = "auto"
 # Log words recognised with less confidence than this (0 to 1, for example 0.5) on a "⚠ unsure" line.
 # 0 = off. Turning it on adds about 0.65 s to every transcription.
 mark_unsure_below = 0.0
+# Fixed fixes for words Whisper keeps getting wrong, whole words, any case:
+# replacements = { "clod code" = "Claude Code" }
+replacements = {}
+# Add file and folder names of the focused VS Code workspace to the prompt (names only, nothing leaves the Mac).
+workspace_vocab = true
+workspace_vocab_limit = 30
 # Bias toward your vocabulary. Keep it short; long prompts can leak into the output.
 initial_prompt = "Hey Claude, send, Claude Code, VS Code, git, repo, README, docs 폴더, CI, pytest, TypeScript, 커밋, 푸시, 릴리스, 세션, 리팩터링"
 
@@ -44,6 +50,17 @@ auto_send_s = 3.0      # press Enter this long after the text appears (0 = off).
 # Learn that wait from your own pauses (stored in ~/.cache/mic/tuning.json); false keeps it fixed.
 auto_send_adaptive = true
 active_timeout_s = 20  # seconds of silence before the wake phrase is needed again
+auto_send_min_visible_s = 0.8   # the text stays on screen this long before it is sent
+conversation_s = 30    # after a send, keep talking without "Hey Claude" this long (0 = wake phrase every time)
+auto_send_cue_s = 1.0  # a sentence ending like a request is sent after this wait instead (0 = off)
+cue_endings = ["줘", "주세요", "부탁해", "부탁합니다", "please", "thanks"]
+undo_last = ["undo", "undo that", "undo last", "delete last sentence", "방금 거 지워", "방금 말한 거 지워", "마지막 문장 지워"]   # whole utterance: remove the last sentence
+redirect = ["no wait", "actually stop", "아니 잠깐", "잠깐만"]   # start of an utterance with more words: Esc, then type the rest
+# Whole utterance, only while Claude Code asks for permission (run `mic hooks install` once):
+approve = ["approve", "allow", "allow it", "허용", "승인"]
+approve_always = ["always allow", "allow always", "항상 허용", "계속 허용"]
+deny = ["deny", "reject", "거부", "거절"]
+next_mode = ["next mode", "cycle mode", "다음 모드", "모드 전환"]   # Shift+Tab in Claude Code
 
 [output]
 # "auto": tmux when tmux_target is set, otherwise paste into the focused app.
@@ -56,6 +73,11 @@ clear_keys = ["ctrl+u"]  # paste mode in a GUI chat box: ["cmd+a", "backspace"]
 restore_clipboard = true
 submit_delay_s = 0.05
 pre_inject_s = 0.3      # --events mode only: wait after asking VS Code to focus the Claude input
+# Keys for the Claude Code permission prompt: yes, yes and don't ask again, no.
+approve_key = "1"
+approve_always_key = "2"
+deny_key = "esc"
+approval_needs_hook = true   # only press them while the hook says a prompt is open
 
 [ui]
 mute_hotkey = ""       # e.g. "<ctrl>+<alt>+m" (needs Input Monitoring permission)

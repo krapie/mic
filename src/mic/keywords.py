@@ -23,9 +23,44 @@ def _phrase_tokens(phrase: str) -> list[str]:
     return [t for t in (norm_token(w) for w in phrase.split()) if t]
 
 
+_ORDINALS = {
+    "first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6, "seventh": 7, "eighth": 8, "ninth": 9,
+    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
+    "첫": 1, "한": 1, "두": 2, "세": 3, "네": 4, "다섯": 5, "여섯": 6, "일곱": 7, "여덟": 8, "아홉": 9,
+}
+_NUM = r"(\d|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|one|two|three|four|five|six|seven|eight|nine)"
+_SESSION_N = re.compile(
+    rf"(?:(?:go to |switch to )?session {_NUM}|{_NUM} session|(\d)번 ?세션|세션 ?(\d)"
+    rf"|(첫|한|두|세|네|다섯|여섯|일곱|여덟|아홉) ?번째 ?(?:세션)?)(?=\s|$|으로|로)"
+)
+_MENTION = re.compile(r"\b(?:at file|앳 파일|앳파일)\s+([\w./-]+(?:\s+(?:dot|닷)\s+\w+)*)", re.IGNORECASE)
+
+
+def session_number(toks: list[str]) -> tuple[int, int, str] | None:
+    """'second session', 'session 3', '두 번째 세션' at the start: (number, tokens used, what follows)."""
+    said = " ".join(toks)
+    m = _SESSION_N.match(said)
+    if not m:
+        return None
+    word = next(g for g in m.groups() if g)
+    n = int(word) if word.isdigit() else _ORDINALS.get(word)
+    if not n:
+        return None
+    used = len(said[: m.end()].split())
+    tail = "".join(said[m.end():].split())
+    return n, used, tail
+
+
+def mentions(text: str) -> str:
+    """'at file daemon dot py' -> '@daemon.py'."""
+    def one(m):
+        return "@" + re.sub(r"\s+(?:dot|닷)\s+", ".", m.group(1), flags=re.IGNORECASE)
+    return _MENTION.sub(one, text)
+
+
 @dataclass
 class Action:
-    kind: str  # "type" | "submit" | "clear" | "mute" | "wake"
+    kind: str  # "type" | "submit" | "clear" | "mute" | "wake" | "undo" | "approval" | "interrupt" | "command"
     text: str = ""
 
 
@@ -53,11 +88,20 @@ class Dictation:
         self._mute = by_len(cfg.mute)
         self._unmute = by_len(cfg.unmute)
         self._stop = by_len(cfg.stop)
+        self._undo = by_len(cfg.undo_last)
+        self._redirect = by_len(cfg.redirect)
+        self._approvals = [
+            (name, by_len(getattr(cfg, field)))
+            for name, field in (("approve", "approve"), ("always", "approve_always"), ("deny", "deny"))
+        ]
+        self._pieces: list[str] = []  # what was typed since the last send, one entry per utterance
+        self._cue = False  # the waiting text ends like a request
+        self._timeout = cfg.active_timeout_s
         self.soft_muted = False
         self.commands_enabled = False  # set when a controller (VS Code extension) can run them
         self._commands = [
             (name, by_len(getattr(cfg, name)))
-            for name in ("next_session", "previous_session", "new_session", "next_window")
+            for name in ("next_session", "previous_session", "new_session", "next_window", "next_mode")
         ]
 
     # -- helpers ---------------------------------------------------------
@@ -111,10 +155,28 @@ class Dictation:
         text = " ".join(o for o, _ in pairs).strip()
         return text.rstrip(",;:").strip()
 
-    def _type(self, text: str) -> Action:
+    def _type(self, text: str, cue: bool = False) -> Action:
+        if not self.buffer_nonempty:
+            self._pieces = []
         out = (" " + text) if self.buffer_nonempty else text
         self.buffer_nonempty = True
+        self._pieces.append(out)
+        self._cue = cue
         return Action("type", out)
+
+    def _has_cue(self, toks: list[str]) -> bool:
+        last = toks[-1] if toks else ""
+        return any(last == e if e.isascii() else last.endswith(e) for e in self.cfg.cue_endings)
+
+    def after_submit(self, now: float) -> None:
+        """Call when the waiting text was sent. Stay in conversation for a while, or go back to idle."""
+        if not self.cfg.wake_required:
+            return
+        if self.cfg.conversation_s > 0:
+            self._timeout = self.cfg.conversation_s
+            self._last_activity = now
+        else:
+            self.active = False
 
     def continues_sentence(self, text: str) -> bool:
         """Speech that is neither addressed to us nor a control phrase."""
@@ -122,7 +184,9 @@ class Dictation:
         if not pairs or self._strip_wake(pairs)[0]:
             return False
         toks = [n for _, n in pairs]
-        return not any(self._equals(toks, p) for p in (self._send, self._send_alone, self._cancel, self._mute, self._unmute, self._stop))
+        groups = [self._send, self._send_alone, self._cancel, self._mute, self._unmute, self._stop, self._undo]
+        groups += [p for _, p in self._approvals]
+        return not any(self._equals(toks, p) for p in groups)
 
     # -- main entry ------------------------------------------------------
     def feed(self, text: str, now: float = 0.0, spoke_at: float | None = None) -> list[Action]:
@@ -134,7 +198,7 @@ class Dictation:
         if (
             self.cfg.wake_required
             and self.active
-            and now - self._last_activity > self.cfg.active_timeout_s
+            and now - self._last_activity > self._timeout
         ):
             self.active = False
 
@@ -148,6 +212,8 @@ class Dictation:
 
         actions: list[Action] = []
         matched, rest = self._strip_wake(pairs)
+        if matched:
+            self._timeout = self.cfg.active_timeout_s
         if self.cfg.wake_required and not self.active:
             if not matched:
                 return []  # ignored: not addressed to us
@@ -180,8 +246,39 @@ class Dictation:
             self.buffer_nonempty = False
             actions.append(Action("clear"))
             return actions
+        if self._is_command(toks, self._undo):
+            if self.buffer_nonempty and self._pieces:
+                self._pieces.pop()
+                left = "".join(self._pieces)
+                self.buffer_nonempty = bool(left)
+                actions.append(Action("undo", left))
+            return actions
+        for k in (len(p) for p in self._redirect):
+            if len(toks) > k and any(toks[:k] == p for p in self._redirect if len(p) == k):
+                self.buffer_nonempty = False
+                actions.append(Action("interrupt"))
+                rest = rest[k:]
+                toks = toks[k:]
+                break
 
-        if self.commands_enabled:
+        if self.commands_enabled and not actions[-1:] == [Action("interrupt")]:
+            for name, phrases in self._approvals:
+                if self._is_command(toks, phrases):
+                    actions.append(Action("approval", name))
+                    return actions
+            n = session_number(toks)
+            if n:
+                number, used, tail = n
+                spoken = [o for o, _ in rest]
+                if not tail or _COMMAND_TAIL.fullmatch(tail):
+                    self.buffer_nonempty = False
+                    return actions + [Action("command", f"goto_session:{number}")]
+                if spoken[used - 1].endswith((",", ":")):  # "session 2, run the tests"
+                    self.buffer_nonempty = False
+                    actions.append(Action("command", f"goto_session:{number}"))
+                    rest, toks = rest[used:], toks[used:]
+
+        if self.commands_enabled and not actions[-1:] == [Action("interrupt")]:
             bare = toks[1:] if toks[:1] == ["please"] else toks
             bare = bare[:-1] if bare[-1:] == ["please"] else bare
             for name, phrases in self._commands:
@@ -195,8 +292,7 @@ class Dictation:
             if self.buffer_nonempty:
                 actions.append(Action("submit"))
             self.buffer_nonempty = False
-            if self.cfg.wake_required:
-                self.active = False
+            self.after_submit(now)
             return actions
 
         k = self._trailing(toks)
@@ -208,17 +304,24 @@ class Dictation:
             if self.buffer_nonempty:
                 actions.append(Action("submit"))
             self.buffer_nonempty = False
-            if self.cfg.wake_required:
-                self.active = False
+            self.after_submit(now)
             return actions
 
-        actions.append(self._type(self._join(rest)))
+        text_out = mentions(self._join(rest))
+        cue = self._has_cue(toks)
+        if not self.buffer_nonempty and toks[0] in ("slash", "슬래시") and len(toks) > 1:
+            text_out = "/" + self._join(rest[1:])
+            cue = True  # a slash command needs Enter, not a long wait
+        actions.append(self._type(text_out, cue))
         return actions
 
     def _send_at(self) -> float:
         """The wait runs from the end of your speech, not from when transcription finished, so the
         two overlap. The text still stays visible for a moment before it goes."""
-        return max(self._speech_end + self.cfg.auto_send_s, self._text_at + self.cfg.auto_send_min_visible_s)
+        wait = self.cfg.auto_send_s
+        if self._cue and self.cfg.auto_send_cue_s > 0:
+            wait = min(wait, self.cfg.auto_send_cue_s)
+        return max(self._speech_end + wait, self._text_at + self.cfg.auto_send_min_visible_s)
 
     def send_in(self, now: float) -> float | None:
         """Seconds until the waiting text is sent, or None when nothing is waiting."""
@@ -233,8 +336,7 @@ class Dictation:
         if now < self._send_at():
             return []
         self.buffer_nonempty = False
-        if self.cfg.wake_required:
-            self.active = False
+        self.after_submit(now)
         return [Action("submit", "auto")]
 
     def reset(self) -> None:

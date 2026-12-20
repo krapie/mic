@@ -21,9 +21,24 @@ function splitLines(buffer, chunk) {
   return { lines: parts.map((l) => l.replace(/\r$/, '')), rest };
 }
 
+/** What Claude Code is waiting for, shown over the idle states. Set from the hook marker files. */
+function attention(s) {
+  if (s.approval) {
+    return {
+      text: '$(bell) approval needed',
+      tooltip: 'Claude Code is asking for permission. Say "Hey Claude, approve" (or "always allow", "deny").',
+      warn: true,
+    };
+  }
+  if (s.done) return { text: '$(check) Claude finished', tooltip: 'Claude Code is done and waiting for you.', warn: false };
+  return null;
+}
+
 /** Status bar text for a state: { running, ready, muted, soft, pendingLeft (seconds or null), error }. */
 function statusFor(s) {
   if (s.other && !s.phase) {
+    const a = attention(s);
+    if (a) return a;
     return {
       text: '$(mic) mic (shared)',
       tooltip: 'The daemon runs in another window; speech goes to whichever window is focused. Click to mute or unmute.',
@@ -51,6 +66,8 @@ function statusFor(s) {
     };
   }
   if (s.phase === 'heard') return { text: '$(check) heard', tooltip: 'Recognised.', warn: false };
+  const a = attention(s);
+  if (a) return a;
   return { text: '$(mic) mic', tooltip: 'Listening for "Hey Claude". Click to mute.', warn: false };
 }
 
@@ -95,12 +112,29 @@ function pickTab(groups, step) {
   return claude[(current + step + claude.length) % claude.length];
 }
 
+/** The nth Claude Code tab (1 = first, in editor order), or null when there are fewer. Same shape as pickTab. */
+function pickTabAt(groups, n) {
+  const claude = [];
+  for (const group of groups) {
+    group.tabs.forEach((tab, index) => {
+      if (tab.isClaude) claude.push({ viewColumn: group.viewColumn, index });
+    });
+  }
+  return claude[n - 1] || null;
+}
+
+/** Whether a marker file written at `mtimeMs` is still fresh at `now`. A missing file (null) is not. */
+function fresh(mtimeMs, now, maxAgeMs) {
+  return mtimeMs != null && now - mtimeMs >= 0 && now - mtimeMs < maxAgeMs;
+}
+
 /**
  * What a window should write to the shared focus file when its focus changes, or null for "leave it".
  * A blurred window only clears the entry if it still names itself: another window may have claimed it.
+ * folder: the window's workspace folder, so the daemon can learn the project's words.
  */
-function focusUpdate(current, self, focused) {
-  if (focused) return { window: self };
+function focusUpdate(current, self, focused, folder) {
+  if (focused) return folder ? { window: self, folder } : { window: self };
   return current && current.window === self ? { window: null } : null;
 }
 
@@ -121,4 +155,4 @@ function expandHome(p, home) {
   return p === '~' ? home : p.startsWith('~/') ? home + p.slice(1) : p;
 }
 
-module.exports = { pickTab, SESSION_COMMANDS, focusUpdate, PREFIX, parseLine, splitLines, statusFor, clickAction, isBusy, expandHome, resolveProject };
+module.exports = { pickTabAt, fresh, attention, pickTab, SESSION_COMMANDS, focusUpdate, PREFIX, parseLine, splitLines, statusFor, clickAction, isBusy, expandHome, resolveProject };
