@@ -4,7 +4,7 @@ from pathlib import Path
 
 from mic import hooks
 from mic.config import Config, load_config
-from mic.textfix import apply_replacements
+from mic.core.textfix import apply_replacements
 from mic.vocab import terms_from_paths, workspace_terms
 
 

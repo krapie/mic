@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 
 from .config import load_config
-from .segmenter import CHUNK_BYTES, SAMPLE_RATE
+from .core.segmenter import CHUNK_BYTES, SAMPLE_RATE
 
 
 def _load_audio(path: str) -> np.ndarray:
@@ -38,14 +38,18 @@ def cmd_devices(args, cfg) -> int:
 
 
 def cmd_transcribe(args, cfg) -> int:
-    from .stt import Transcriber
+    from .stt import make_transcriber
 
-    t = Transcriber(cfg.stt)
+    t = make_transcriber(cfg.stt)
+    t0 = time.time()
+    t.warm_up()  # loading the model is a one-time cost; time the decoding without it
+    print(f"model loaded in {time.time() - t0:.1f}s")
     for f in args.files:
         audio = _load_audio(f)
-        t0 = time.time()
-        text = t.transcribe(audio)
-        print(f"{f}: {text!r}  ({audio.size / SAMPLE_RATE:.1f}s audio, {time.time() - t0:.2f}s)")
+        for _ in range(args.repeat):
+            t0 = time.time()
+            text = t.transcribe(audio)
+            print(f"{f}: {text!r}  ({audio.size / SAMPLE_RATE:.1f}s audio, {time.time() - t0:.2f}s)")
     return 0
 
 
@@ -53,14 +57,14 @@ def cmd_run_file(args, cfg) -> int:
     """Push audio files through VAD, segmenter, STT and the keyword machine (no typing)."""
     from pysilero_vad import SileroVoiceActivityDetector
 
-    from .keywords import Dictation
-    from .segmenter import Segmenter
-    from .stt import Transcriber
+    from .core.keywords import Dictation
+    from .core.segmenter import Segmenter
+    from .stt import make_transcriber
 
     a = cfg.audio
     vad = SileroVoiceActivityDetector()
     seg = Segmenter(a.vad_threshold, a.vad_release, a.end_silence_ms, a.min_speech_ms, a.preroll_ms, a.max_utterance_s)
-    stt = Transcriber(cfg.stt)
+    stt = make_transcriber(cfg.stt)
     dictation = Dictation(cfg.keywords)
     now = 0.0
     for f in args.files:
@@ -83,7 +87,7 @@ def cmd_run_file(args, cfg) -> int:
 
 def cmd_simulate(args, cfg) -> int:
     """Run text lines through the keyword machine and show the resulting actions."""
-    from .keywords import Dictation
+    from .core.keywords import Dictation
 
     d = Dictation(cfg.keywords)
     now = 0.0
@@ -197,6 +201,22 @@ def cmd_install_service(args, cfg) -> int:
     return 0
 
 
+def cmd_serve(args, cfg) -> int:
+    """Serve the dictation brain over HTTP (see docs/serve.md)."""
+    import os
+
+    from .serve import run_server
+
+    for env, field in (("MIC_FASTER_MODEL", "faster_model"), ("MIC_STT_BACKEND", "backend")):
+        if os.environ.get(env):
+            setattr(cfg.stt, field, os.environ[env])
+    token = os.environ.get("MIC_SERVE_TOKEN", "")
+    if args.token_file:
+        token = Path(args.token_file).read_text().strip()
+    state = Path(os.environ.get("MIC_STATE_DIR") or Path.home() / ".cache" / "mic") / "serve"
+    return run_server(cfg, args.host, args.port, token, state, args.log_transcripts)
+
+
 def cmd_hooks(args, cfg) -> int:
     """Add or remove the Claude Code hooks that let mic know about permission prompts."""
     from . import hooks
@@ -230,6 +250,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("devices", help="list audio devices").set_defaults(fn=cmd_devices)
     t = sub.add_parser("transcribe", help="transcribe audio files with the configured model")
     t.add_argument("files", nargs="+")
+    t.add_argument("--repeat", type=int, default=1, help="decode each file this many times (to see warm timings)")
     t.set_defaults(fn=cmd_transcribe)
     rf = sub.add_parser("run-file", help="run audio files through the full pipeline without typing")
     rf.add_argument("files", nargs="+")
@@ -248,6 +269,12 @@ def main(argv: list[str] | None = None) -> int:
     sv.add_argument("--print-only", action="store_true")
     sv.set_defaults(fn=cmd_install_service)
 
+    sv2 = sub.add_parser("serve", help="serve the dictation brain over HTTP for a web app")
+    sv2.add_argument("--host", default="127.0.0.1", help="address to listen on (default: this machine only)")
+    sv2.add_argument("--port", type=int, default=8765)
+    sv2.add_argument("--token-file", help="file with the bearer token (or set MIC_SERVE_TOKEN)")
+    sv2.add_argument("--log-transcripts", action="store_true", help="show what was heard in the log (off by default)")
+    sv2.set_defaults(fn=cmd_serve)
     h = sub.add_parser("hooks", help="install the Claude Code hooks behind voice approve and deny")
     h.add_argument("action", choices=["install", "remove", "print"])
     h.add_argument("--path", help="settings file (default ~/.claude/settings.json)")

@@ -40,6 +40,7 @@ put logic in plain functions and replace the transcriber and injector in tests.
 - No formatter. Match the surrounding code; `ruff` checks correctness and import order only.
 - Code, comments, docs and commit messages are in English. When you change README.md, update
   README.ko.md too.
-- Privacy is a feature: audio is never written to disk, and nothing is sent off the machine.
+- Privacy is a feature: audio is never written to disk and never goes to a third party. It leaves the machine
+  only for a `mic serve` the user runs and trusts.
 
 See [AGENTS.md](./AGENTS.md) for how the code is laid out.

@@ -6,6 +6,8 @@ uv run mic simulate "Hey Claude, hello send"    # keyword machine only
 uv run ruff check .                             # lint
 uv run pytest                                   # daemon tests
 (cd vscode && npm test)                         # extension tests
+(cd packages/client && npm test)                # web client tests
+uv run mic serve --help                         # the HTTP service for web apps (docs/serve.md)
 ```
 
 ## Events protocol
@@ -28,6 +30,14 @@ git tag v0.5.4 && git push origin v0.5.4
 `.github/workflows/release.yml` tests and packages the extension and attaches the `.vsix` to a GitHub
 Release, then publishes it to the VS Code Marketplace under the `krapie` publisher. It fails if the tag
 and the version differ. The Marketplace listing shows `vscode/README.md`.
+
+## Releasing the web client and the server image
+
+- `@krapie/mic-client`: set `version` in `packages/client/package.json`, then push the tag `client-v<version>`
+  (`client-release.yml`, npm Trusted Publishing: add this repository as a trusted publisher of the package first).
+- `mic serve` image: push the tag `serve-v<version>` (`serve-image.yml`, GitHub Container Registry).
+
+The extension tags `v*` are unchanged and only release the extension.
 
 ## Branch protection
 

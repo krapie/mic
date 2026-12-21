@@ -1,10 +1,13 @@
-"""Speech to text with MLX Whisper, plus filters for Whisper's known hallucinations."""
+"""Speech to text: interchangeable Whisper backends, plus filters for its known hallucinations."""
 
 from __future__ import annotations
 
+import platform
+import sys
+
 import numpy as np
 
-from .config import SttConfig
+from ..config import SttConfig
 
 # Whisper tends to invent these on near-silence or noise. Compared after normalisation.
 _HALLUCINATIONS = {
@@ -53,7 +56,9 @@ def is_hallucination(text: str) -> bool:
     return _squash(text) in _HALLU_SQUASHED
 
 
-class Transcriber:
+class BaseTranscriber:
+    """A Whisper backend. Subclasses implement `_decode`; the filtering and prompt handling is shared."""
+
     def __init__(self, cfg: SttConfig):
         self.cfg = cfg
         self.unsure: list[tuple[str, float]] = []  # doubtful words of the last transcription
@@ -67,33 +72,41 @@ class Transcriber:
     def warm_up(self) -> None:
         self.transcribe(np.zeros(16000, dtype=np.float32), force=True)
 
+    def _decode(self, audio: np.ndarray, language: str | None) -> tuple[str, list[dict]]:
+        """(full text, segments as dicts with text, no_speech_prob, avg_logprob, compression_ratio, words)."""
+        raise NotImplementedError
+
     def transcribe(self, audio: np.ndarray, force: bool = False) -> str:
-        import mlx_whisper
-
         self.unsure = []
-
         if not force and rms(audio) < 1e-4:
             return ""
         lang = None if self.cfg.language in ("", "auto") else self.cfg.language
-        result = mlx_whisper.transcribe(
-            audio,
-            path_or_hf_repo=self.cfg.model,
-            language=lang,
-            initial_prompt=self.prompt(),
-            condition_on_previous_text=False,
-            temperature=0.0,
-            fp16=True,
-            verbose=None,
-            word_timestamps=self.cfg.mark_unsure_below > 0,  # needed for per-word probability
-        )
-        segments = result.get("segments") or []
+        text, segments = self._decode(audio, lang)
         if segments:
             segments = [s for s in segments if segment_ok(s, self.cfg)]
             text = " ".join(s.get("text", "") for s in segments)
-        else:
-            text = result.get("text", "")
         text = " ".join(text.split()).strip()
         if is_hallucination(text):
             return ""
         self.unsure = unsure_words(segments, self.cfg.mark_unsure_below)
         return text
+
+
+def resolve_backend(cfg: SttConfig) -> str:
+    if cfg.backend != "auto":
+        return cfg.backend
+    return "mlx" if sys.platform == "darwin" and platform.machine() == "arm64" else "faster-whisper"
+
+
+def make_transcriber(cfg: SttConfig) -> BaseTranscriber:
+    """The Whisper backend named by `stt.backend` ("auto": MLX on an Apple Silicon Mac, else faster-whisper)."""
+    backend = resolve_backend(cfg)
+    if backend == "mlx":
+        from .mlx import MlxTranscriber
+
+        return MlxTranscriber(cfg)
+    if backend == "faster-whisper":
+        from .faster import FasterTranscriber
+
+        return FasterTranscriber(cfg)
+    raise ValueError(f'unknown stt.backend {cfg.backend!r} (use "auto", "mlx" or "faster-whisper")')

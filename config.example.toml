@@ -12,7 +12,14 @@ max_utterance_s = 30
 min_rms = 0.004        # quieter audio is never transcribed (see `mic calibrate`)
 
 [stt]
-model = "mlx-community/whisper-large-v3-turbo"
+# "auto": MLX on an Apple Silicon Mac, faster-whisper everywhere else.
+backend = "auto"
+model = "mlx-community/whisper-large-v3-turbo"   # backend "mlx"
+# backend "faster-whisper" (runs on any CPU): tiny, base, small, medium, large-v3-turbo. A small server needs
+# small or base. int8 is the fast compute type; threads 0 = all cores.
+faster_model = "small"
+faster_compute = "int8"
+faster_threads = 0
 # "auto" picks the language per utterance (best for mixed Korean/English).
 # Use "ko" or "en" if short utterances get the wrong language.
 language = "auto"

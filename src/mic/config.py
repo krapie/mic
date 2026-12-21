@@ -28,7 +28,14 @@ class AudioConfig:
 
 @dataclass
 class SttConfig:
-    model: str = "mlx-community/whisper-large-v3-turbo"
+    # "auto": MLX on an Apple Silicon Mac, faster-whisper everywhere else.
+    backend: str = "auto"
+    model: str = "mlx-community/whisper-large-v3-turbo"  # backend "mlx"
+    # backend "faster-whisper" (CPU): tiny, base, small, medium, large-v3-turbo. Bigger is slower, and a
+    # small server CPU needs small or base. compute_type int8 is the fast one; threads 0 = all cores.
+    faster_model: str = "small"
+    faster_compute: str = "int8"
+    faster_threads: int = 0
     # "auto" detects per utterance (good for mixed ko/en), or "ko" / "en".
     language: str = "auto"
     # Biases decoding toward your vocabulary. Keep it short.

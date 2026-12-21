@@ -1,7 +1,7 @@
 import pytest
 
 from mic.config import KeywordConfig
-from mic.keywords import Dictation
+from mic.core.keywords import Dictation
 
 
 def run(d, *lines, start=1.0):
@@ -378,3 +378,14 @@ def test_slash_command_and_file_mention():
     d = editor()
     acts = d.feed("Hey Claude, fix a bug", now=1.0)  # "at" alone is not a mention
     assert acts[-1].text == "fix a bug"
+
+
+def test_phrases_the_client_cannot_do_are_typed_as_text():
+    d = editor()
+    d.supported = {"approval", "new_session"}  # a browser: no tabs, no Esc key
+    assert [a.kind for a in d.feed("Hey Claude, next session", now=1.0)] == ["wake", "type"]
+    assert [a.kind for a in d.feed("stop", now=2.0)] == ["type"]
+    assert [a.kind for a in d.feed("session 2", now=3.0)] == ["type"]
+    assert d.feed("new session", now=4.0)[-1].kind == "command"
+    assert d.feed("approve", now=5.0)[-1].kind == "approval"
+    assert d.feed("no wait use the other one", now=6.0)[-1].kind == "type"

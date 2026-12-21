@@ -2,8 +2,8 @@ import json
 import time
 
 from mic.config import Config
+from mic.core.keywords import Action
 from mic.daemon import EVENT_PREFIX, Daemon
-from mic.keywords import Action
 
 
 def make(monkeypatch, capsys=None):
@@ -118,7 +118,7 @@ def test_command_emits_event_and_next_window_presses_keys(capsys):
 
 
 def test_learns_from_continuations_and_cut_offs_only():
-    from mic.pauses import Tuner
+    from mic.core.pauses import Tuner
 
     d = make(None)
     d.tuner = Tuner(3.0, 0.7)

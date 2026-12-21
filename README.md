@@ -10,7 +10,8 @@ Always-on local voice dictation for Claude Code. It listens to your microphone, 
 speech on your Mac with Whisper, and types it into Claude Code. A spoken keyword presses Enter.
 You can dictate in Korean and English in the same session. The keywords are English.
 
-Nothing leaves your machine and no audio is written to disk. Only the transcribed text is
+Nothing leaves your machine and no audio is written to disk. (The optional `mic serve`, for web apps, runs where you
+choose; see [docs/serve.md](docs/serve.md).) Only the transcribed text is
 logged, and you can turn that off with `ui.log_transcripts = false`.
 
 ```

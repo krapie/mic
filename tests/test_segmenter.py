@@ -1,5 +1,5 @@
 from mic.config import SttConfig
-from mic.segmenter import CHUNK_BYTES, Segmenter
+from mic.core.segmenter import CHUNK_BYTES, Segmenter
 from mic.stt import is_hallucination, segment_ok
 
 CH = b"\x01\x00" * (CHUNK_BYTES // 2)

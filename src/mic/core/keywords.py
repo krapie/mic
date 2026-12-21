@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from .config import KeywordConfig
+from ..config import KeywordConfig
 
 _PUNCT = re.compile(r"[^\w\s]", re.UNICODE)
 # Korean particles Whisper often glues onto a name: "클로드야", "클로드님", and
@@ -99,12 +99,18 @@ class Dictation:
         self._timeout = cfg.active_timeout_s
         self.soft_muted = False
         self.commands_enabled = False  # set when a controller (VS Code extension) can run them
+        # What the controller can do: "interrupt", "undo", "approval", "goto_session" and the editor command
+        # names. A phrase for something it cannot do is typed as text. None = everything.
+        self.supported: set[str] | None = None
         self._commands = [
             (name, by_len(getattr(cfg, name)))
             for name in ("next_session", "previous_session", "new_session", "next_window", "next_mode")
         ]
 
     # -- helpers ---------------------------------------------------------
+    def _can(self, name: str) -> bool:
+        return self.supported is None or name in self.supported
+
     @staticmethod
     def _pairs(text: str) -> list[tuple[str, str]]:
         pairs = []
@@ -238,7 +244,7 @@ class Dictation:
             self.soft_muted = soft
             actions.append(Action("mute", "soft" if soft else ""))
             return actions
-        if self._is_command(toks, self._stop):
+        if self._can("interrupt") and self._is_command(toks, self._stop):
             self.buffer_nonempty = False  # whatever is still unsent must not go out after a stop
             actions.append(Action("interrupt"))
             return actions
@@ -246,14 +252,14 @@ class Dictation:
             self.buffer_nonempty = False
             actions.append(Action("clear"))
             return actions
-        if self._is_command(toks, self._undo):
+        if self._can("undo") and self._is_command(toks, self._undo):
             if self.buffer_nonempty and self._pieces:
                 self._pieces.pop()
                 left = "".join(self._pieces)
                 self.buffer_nonempty = bool(left)
                 actions.append(Action("undo", left))
             return actions
-        for k in (len(p) for p in self._redirect):
+        for k in (len(p) for p in self._redirect if self._can("interrupt")):
             if len(toks) > k and any(toks[:k] == p for p in self._redirect if len(p) == k):
                 self.buffer_nonempty = False
                 actions.append(Action("interrupt"))
@@ -263,10 +269,10 @@ class Dictation:
 
         if self.commands_enabled and not actions[-1:] == [Action("interrupt")]:
             for name, phrases in self._approvals:
-                if self._is_command(toks, phrases):
+                if self._can("approval") and self._is_command(toks, phrases):
                     actions.append(Action("approval", name))
                     return actions
-            n = session_number(toks)
+            n = session_number(toks) if self._can("goto_session") else None
             if n:
                 number, used, tail = n
                 spoken = [o for o, _ in rest]
@@ -282,7 +288,7 @@ class Dictation:
             bare = toks[1:] if toks[:1] == ["please"] else toks
             bare = bare[:-1] if bare[-1:] == ["please"] else bare
             for name, phrases in self._commands:
-                if self._is_command(bare, phrases):
+                if self._can(name) and self._is_command(bare, phrases):
                     # Leave unsent text where it is: it must not be submitted into another session.
                     self.buffer_nonempty = False
                     actions.append(Action("command", name))

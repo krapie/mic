@@ -8,12 +8,19 @@ license-files = ["LICENSE"]
 authors = [{ name = "The mic Authors" }]
 requires-python = ">=3.12"
 dependencies = [
-    "mlx-whisper>=0.4.3",
     "numpy>=2.5.5",
-    "pynput>=1.8.2",
-    "pysilero-vad>=3.4.1",
-    "sounddevice>=0.5.6",
+    # The desktop daemon: Apple Silicon Mac only.
+    "mlx-whisper>=0.4.3; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "pynput>=1.8.2; sys_platform == 'darwin'",
+    "pysilero-vad>=3.4.1; sys_platform == 'darwin'",
+    "sounddevice>=0.5.6; sys_platform == 'darwin'",
+    # `mic serve` on any other machine, on a plain CPU.
+    "faster-whisper>=1.1.0; sys_platform != 'darwin'",
 ]
+
+[project.optional-dependencies]
+# Also run `mic serve` with the faster-whisper backend on a Mac.
+serve = ["faster-whisper>=1.1.0"]
 
 [dependency-groups]
 dev = [

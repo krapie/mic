@@ -1,6 +1,7 @@
 # Security Policy
 
-mic is local: speech is transcribed on your Mac, audio is not stored and there is no mic server. The
+mic is local by default: speech is transcribed on your Mac and audio is not stored. `mic serve` is an opt-in HTTP
+service you run yourself (token required on a network address, audio held in memory for one request). The
 security surface is what it can do on your machine:
 
 - It listens to the microphone continuously.

@@ -15,12 +15,13 @@ from pathlib import Path
 import numpy as np
 
 from .config import Config
+from .core.keywords import Action
+from .core.pauses import Tuner
+from .core.segmenter import CHUNK_BYTES, CHUNK_SAMPLES, SAMPLE_RATE, Segmenter
+from .core.session import Session
+from .core.textfix import apply_replacements
 from .injector import InjectError, make_injector
-from .keywords import Action, Dictation
-from .pauses import CUTOFF_MAX_GAP_S, RESUME_AFTER_SEND_S, Tuner
-from .segmenter import CHUNK_BYTES, CHUNK_SAMPLES, SAMPLE_RATE, Segmenter
-from .stt import Transcriber, pcm16_to_float32, rms
-from .textfix import apply_replacements
+from .stt import make_transcriber, pcm16_to_float32, rms
 from .vocab import workspace_terms
 
 STATE_DIR = Path(os.environ.get("MIC_STATE_DIR") or Path.home() / ".cache" / "mic")
@@ -105,26 +106,40 @@ class Daemon:
             # The default (Ctrl+U) is for terminals. A VS Code chat input needs select all + delete.
             if cfg.output.clear_keys == ["ctrl+u"] and not cfg.output.tmux_target:
                 cfg.output.clear_keys = ["cmd+a", "backspace"]
-        self.dictation = Dictation(cfg.keywords)
+        self.session = Session(cfg)
+        self.dictation = self.session.dictation
         self.dictation.commands_enabled = events
-        self.transcriber = Transcriber(cfg.stt)
+        self.transcriber = make_transcriber(cfg.stt)
         self.injector = None if dry_run else make_injector(cfg.output)
         self.muted = threading.Event()
         self._unmuted = threading.Event()
         self._unmuted.set()
         # (audio, speech start, speech end)
         self._utterances: queue.Queue[tuple[bytes, float, float] | None] = queue.Queue()
-        self.tuner: Tuner | None = None  # created in run(), where its state file is known
-        self._prev_end: float | None = None  # when the previous utterance stopped
-        self._auto_sent_at: float | None = None
         self._spoke_end: float | None = None  # end of the speech behind the text being typed
         self._last_stt_s = 0.0
         self._pending = 0  # utterances queued or being transcribed
         self._speaking = False
         self._workspace = ""
-        self._stopped_at = 0.0  # utterances that ended before a force stop are thrown away
         self._lock = threading.Lock()  # guards dictation state, counters and the injector
         self._stop = threading.Event()
+
+    # The session owns these; the daemon and its tests reach them through here.
+    @property
+    def tuner(self) -> Tuner | None:
+        return self.session.tuner
+
+    @tuner.setter
+    def tuner(self, tuner: Tuner | None) -> None:
+        self.session.tuner = tuner
+
+    @property
+    def _prev_end(self) -> float | None:
+        return self.session.prev_end
+
+    @property
+    def _auto_sent_at(self) -> float | None:
+        return self.session.auto_sent_at
 
     # -- events and control (VS Code extension) --------------------------
     def emit(self, event: str, **data) -> None:
@@ -238,8 +253,7 @@ class Daemon:
     def force_stop(self) -> None:
         """Esc in the editor: nothing gets sent any more and the microphone goes off."""
         with self._lock:
-            self._stopped_at = time.time()
-            self.dictation.buffer_nonempty = False  # unsent text stays in the input, unsent
+            self.session.force_stop(time.time())
         log("⏹  force stop")
         if not self.muted.is_set():
             self.toggle_mute()
@@ -294,7 +308,7 @@ class Daemon:
                     if self._spoke_end is not None:
                         log(f"⏱  sent {time.time() - self._spoke_end:.1f}s after you stopped "
                             f"(wait {self.cfg.keywords.auto_send_s:.1f}s)")
-                    self._auto_sent_at = time.time() if a.text == "auto" else None
+                    self.session.note_submit(a.text == "auto", time.time())
                     self.emit("submitted", auto=a.text == "auto")
                 elif a.kind == "interrupt":
                     log("⏹  stop (Esc)")
@@ -346,23 +360,19 @@ class Daemon:
         left = self.dictation.send_in(time.time())
         return self.cfg.keywords.auto_send_s if left is None else round(left, 1)
 
-    def _learn(self, gap: float, cut_off: bool = False) -> None:
-        if not self.tuner:
-            return
-        changed = self.tuner.observe(gap)
-        wait, n, done = self.tuner.wait_s, len(self.tuner.gaps), self.tuner.converged
-        self.cfg.keywords.auto_send_s = wait
-        log(f"⏱  pause {gap:.1f}s (wait {wait:.1f}s, target {self.tuner.target():.1f}s)")
-        if cut_off:
-            log(f"⏱  sent too early: you resumed after {gap:.1f}s")
-        if changed:
-            log(f"⏱  auto-send wait -> {wait:.2f}s ({n} pauses{', converged' if done else ''})")
-            self.emit("tuned", auto_send_s=wait, samples=n, converged=done)
+    def _log_pause(self, pause) -> None:
+        log(f"⏱  pause {pause.gap:.1f}s (wait {pause.wait:.1f}s, target {pause.target:.1f}s)")
+        if pause.cut_off:
+            log(f"⏱  sent too early: you resumed after {pause.gap:.1f}s")
+        if pause.changed:
+            log(f"⏱  auto-send wait -> {pause.wait:.2f}s "
+                f"({pause.samples} pauses{', converged' if pause.converged else ''})")
+            self.emit("tuned", auto_send_s=pause.wait, samples=pause.samples, converged=pause.converged)
 
     def _process(self, pcm: bytes, start: float | None = None, end: float | None = None) -> bool:
         """True if the utterance led to an action, i.e. it was meant for us."""
         if self.events and self._window_focused is False:
-            self._prev_end = self._auto_sent_at = None
+            self.session.forget_gap()
             self.emit("ignored", reason="unfocused")  # so the status bar can say why nothing happened
             return False  # editor not focused: nothing could be typed anyway, so do not even transcribe
         audio = pcm16_to_float32(pcm)
@@ -376,14 +386,13 @@ class Daemon:
             return False
         dt = time.time() - t0
         self._last_stt_s = dt
-        if self.tuner:
-            self.tuner.stt_time(dt)
+        self.session.stt_time(dt)
         text = apply_replacements(text, self.cfg.stt.replacements)
         if not text:
             return False
         if self.dictation.soft_muted:  # keep what was said out of the log and the events
             with self._lock:
-                actions = self.dictation.feed(text, now=time.time())
+                actions = self.session.feed(text, start, end, time.time()).actions
                 self._apply(actions)
             return bool(actions)
         shown = text if self.cfg.ui.log_transcripts else "(hidden)"
@@ -391,26 +400,16 @@ class Daemon:
         self.emit("heard", text=shown, stt_s=round(dt, 2))
         if self.transcriber.unsure and self.cfg.ui.log_transcripts:
             log("⚠  unsure: " + ", ".join(f"{w} ({p:.0%})" for w, p in self.transcriber.unsure))
-        gap = None if start is None or self._prev_end is None else start - self._prev_end
-        sent_at, self._auto_sent_at = self._auto_sent_at, None
-        cut_off = (sent_at is not None and start is not None and start - sent_at <= RESUME_AFTER_SEND_S
-                   and gap is not None and gap <= CUTOFF_MAX_GAP_S
-                   and self.dictation.continues_sentence(text))
-        self._prev_end = end
-        if end is not None and end <= self._stopped_at:
-            return False  # force stopped while this was being transcribed
         with self._lock:
-            # The auto-send wait runs from the end of your speech (end), overlapping the transcription.
-            pending = self.dictation.buffer_nonempty
-            actions = self.dictation.feed(text, now=time.time(), spoke_at=end)
-            if end is not None and any(a.kind == "type" for a in actions):
+            out = self.session.feed(text, start, end, time.time())
+            if out.dropped:
+                return False  # force stopped while this was being transcribed
+            if end is not None and any(a.kind == "type" for a in out.actions):
                 self._spoke_end = end
-            # A pause counts only when this utterance added to text that was still waiting.
-            continued = pending and any(a.kind == "type" for a in actions)
-            if gap is not None and (continued or cut_off):
-                self._learn(gap, cut_off)
-            self._apply(actions)
-        return bool(actions)
+            if out.pause:
+                self._log_pause(out.pause)
+            self._apply(out.actions)
+        return bool(out.actions)
 
     def _auto_send_tick(self, in_speech: bool) -> None:
         """Submit pending text after a pause, but never while someone is speaking or transcribing."""

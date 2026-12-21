@@ -1,6 +1,6 @@
 import json
 
-from mic.pauses import MIN_SAMPLES, MIN_WAIT_S, Tuner
+from mic.core.pauses import MIN_SAMPLES, MIN_WAIT_S, Tuner
 
 
 def feed(t, gap, n):

@@ -17,9 +17,10 @@ See [docs/architecture.md](./docs/architecture.md).
 
 ## Rules that are easy to break
 
-- Never write audio to disk or send anything off the machine.
+- Never write audio to disk. Audio only goes to the local process, or to a `mic serve` that the user runs
+  and trusts (token required on a network address). Never to a third-party service.
 - Never press Enter when nothing was typed, or type when the target is not focused.
-- `keywords.py` and `segmenter.py` are pure logic. Keep audio, clock and keyboard access out of them.
+- Everything in `src/mic/core/` is pure logic. Keep audio, clock, keyboard and network access out of it.
 - A new config field also goes into `config.example.toml`; its values must equal the defaults.
 - Only one daemon may run (a file lock). Do not remove it.
 - The extension talks to the daemon only through the events protocol in

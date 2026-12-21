@@ -2,6 +2,16 @@
 
 Notable changes to the daemon and the VS Code extension. Versions follow the extension's tags.
 
+## Unreleased
+
+- `mic serve`: the dictation brain over HTTP for web apps, with `@krapie/mic-client` (browser capture, sentence
+  detection, HTTP client, React hook). A Task-style web app gets the same keywords, undo, approve and auto-send.
+  See `docs/serve.md` and `docs/protocol.md`.
+- Whisper backends: `stt.backend = "auto" | "mlx" | "faster-whisper"`. faster-whisper runs on any CPU, so a Linux server
+  needs no GPU. `mic transcribe` prints warm timings (`--repeat`).
+- The pure logic moved to `mic.core` and `Session` is shared by the daemon and the service. No behavior change.
+- A Dockerfile for the service and workflows for the npm package and the image.
+
 ## 0.6.1
 
 - The status bar says when the microphone delivers nothing (`mic: only silence`, `mic: no input`) and when
