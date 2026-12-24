@@ -107,6 +107,11 @@
           "default": "",
           "description": "Optional config.toml for the daemon. Empty = config.toml in the project folder."
         },
+        "mic.statusColors": {
+          "type": "boolean",
+          "default": true,
+          "description": "Color the status bar item: green while listening, red text while hearing, blue while transcribing, a red background when the microphone is muted or broken, yellow while text waits to be sent or an approval waits."
+        },
         "mic.autoStart": {
           "type": "boolean",
           "default": true,
