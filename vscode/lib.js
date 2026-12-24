@@ -27,10 +27,10 @@ function attention(s) {
     return {
       text: '$(bell) approval needed',
       tooltip: 'Claude Code is asking for permission. Say "Hey Claude, approve" (or "always allow", "deny").',
-      warn: true, tone: 'attention',
+      warn: true,
     };
   }
-  if (s.done) return { text: '$(check) Claude finished', tooltip: 'Claude Code is done and waiting for you.', warn: false, tone: 'done' };
+  if (s.done) return { text: '$(check) Claude finished', tooltip: 'Claude Code is done and waiting for you.', warn: false };
   return null;
 }
 
@@ -50,12 +50,12 @@ const INPUT_PROBLEM = {
 const IGNORED = {
   text: '$(eye-closed) mic: ignored',
   tooltip: 'You spoke while VS Code was not the focused window, so nothing was typed. mic only types into a focused VS Code window.',
-  warn: false, tone: 'ignored',
+  warn: false,
 };
 
 /** Problems and notices that apply to the daemon wherever it runs. */
 function notice(s) {
-  if (s.input && s.input.ok === false) return { ...(INPUT_PROBLEM[s.input.reason] || INPUT_PROBLEM.no_audio), warn: true, tone: 'problem' };
+  if (s.input && s.input.ok === false) return { ...(INPUT_PROBLEM[s.input.reason] || INPUT_PROBLEM.no_audio), warn: true };
   if (s.ignoredRecent) return IGNORED;
   return null;
 }
@@ -74,67 +74,42 @@ function statusFor(s) {
       return {
         text: '$(mute) mic muted (shared)',
         tooltip: 'The daemon runs in another window and its microphone is off. Click to turn it on.',
-        warn: true, tone: 'muted',
+        warn: true,
       };
     }
     return {
       text: '$(mic) mic (shared)',
       tooltip: 'The daemon runs in another window; speech goes to whichever window is focused. Click to mute or unmute.',
-      warn: false, tone: 'shared',
+      warn: false,
     };
   }
   // A shared window is "running" through the owner's daemon: show its phases, not "mic off".
-  if (!s.running && !s.other) return { text: '$(circle-slash) mic off', tooltip: 'mic daemon is not running. Click to start.', warn: false, tone: 'off' };
-  if (!s.ready && !s.other) return { text: '$(sync~spin) mic starting', tooltip: 'Loading the speech model...', warn: false, tone: 'starting' };
+  if (!s.running && !s.other) return { text: '$(circle-slash) mic off', tooltip: 'mic daemon is not running. Click to start.', warn: false };
+  if (!s.ready && !s.other) return { text: '$(sync~spin) mic starting', tooltip: 'Loading the speech model...', warn: false };
   if (s.muted) {
     return {
       text: '$(mute) mic muted',
       tooltip: s.soft ? 'Soft mute: say "Hey Claude, mic on" or click to listen again.' : 'Microphone is off. Click to turn it on.',
-      warn: true, tone: 'muted',
+      warn: true,
     };
   }
-  if (s.phase === 'hearing') return { text: '$(record) hearing', tooltip: 'Picking up speech.', warn: true, tone: 'hearing' };
+  if (s.phase === 'hearing') return { text: '$(record) hearing', tooltip: 'Picking up speech.', warn: true };
   if (s.phase === 'transcribing') {
-    return { text: '$(sync~spin) transcribing', tooltip: 'Turning speech into text.', warn: false, tone: 'busy' };
+    return { text: '$(sync~spin) transcribing', tooltip: 'Turning speech into text.', warn: false };
   }
   if (s.pendingLeft != null) {
     return {
       text: `$(clock) sending in ${Math.max(0, Math.ceil(s.pendingLeft))}s`,
       tooltip: 'Click to discard the text before it is sent.',
-      warn: true, tone: 'pending',
+      warn: true,
     };
   }
-  if (s.phase === 'heard') return { text: '$(check) heard', tooltip: 'Recognised.', warn: false, tone: 'heard' };
+  if (s.phase === 'heard') return { text: '$(check) heard', tooltip: 'Recognised.', warn: false };
   const a = attention(s);
   if (a) return a;
   const n = notice(s);
   if (n) return n;
-  return { text: '$(mic) mic', tooltip: 'Listening for "Hey Claude". Click to mute.', warn: false, tone: 'listening' };
-}
-
-/**
- * Colors per tone. The status bar only allows two backgrounds (error, warning), so the rest is the text color.
- * Red background: the microphone is off or broken. Yellow: something waits for you. Colored text otherwise.
- */
-const TONES = {
-  listening: { color: 'charts.green' },
-  shared: { color: 'charts.green' },
-  heard: { color: 'charts.green' },
-  hearing: { color: 'charts.red' },
-  busy: { color: 'charts.blue' },
-  starting: { color: 'charts.yellow' },
-  ignored: { color: 'charts.orange' },
-  done: { color: 'charts.green' },
-  off: { color: 'disabledForeground' },
-  pending: { background: 'statusBarItem.warningBackground' },
-  attention: { background: 'statusBarItem.warningBackground' },
-  muted: { background: 'statusBarItem.errorBackground' },
-  problem: { background: 'statusBarItem.errorBackground' },
-};
-
-/** { background, color } theme color ids for a status, or {} when colors are switched off. */
-function colorsFor(status, enabled = true) {
-  return (enabled && TONES[status.tone]) || {};
+  return { text: '$(mic) mic', tooltip: 'Listening for "Hey Claude". Click to mute.', warn: false };
 }
 
 /** "12 s ago", "3 min ago", "2 h ago". */
@@ -251,4 +226,4 @@ function expandHome(p, home) {
   return p === '~' ? home : p.startsWith('~/') ? home + p.slice(1) : p;
 }
 
-module.exports = { colorsFor, TONES, detailsFor, ago, notice, pickTabAt, fresh, attention, pickTab, SESSION_COMMANDS, focusUpdate, PREFIX, parseLine, splitLines, statusFor, clickAction, isBusy, expandHome, resolveProject };
+module.exports = { detailsFor, ago, notice, pickTabAt, fresh, attention, pickTab, SESSION_COMMANDS, focusUpdate, PREFIX, parseLine, splitLines, statusFor, clickAction, isBusy, expandHome, resolveProject };

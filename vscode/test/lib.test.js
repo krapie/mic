@@ -175,25 +175,3 @@ test('detailsFor lists where the daemon runs, the microphone and the last speech
   assert.deepStrictEqual(detailsFor({ running: false }, now), ['Daemon: not running']);
   assert.strictEqual(ago(now - 59_000, now), '59 s ago');
 });
-
-test('every status has a color: red background when the microphone is off or broken', () => {
-  const { statusFor, colorsFor, TONES } = require('../lib');
-  const on = { running: true, ready: true };
-  const cases = [
-    [{ ...on }, { color: 'charts.green' }],
-    [{ ...on, phase: 'hearing' }, { color: 'charts.red' }],
-    [{ ...on, phase: 'transcribing' }, { color: 'charts.blue' }],
-    [{ ...on, pendingLeft: 2 }, { background: 'statusBarItem.warningBackground' }],
-    [{ ...on, muted: true }, { background: 'statusBarItem.errorBackground' }],
-    [{ other: true, muted: true }, { background: 'statusBarItem.errorBackground' }],
-    [{ ...on, input: { ok: false, reason: 'silent' } }, { background: 'statusBarItem.errorBackground' }],
-    [{ ...on, approval: true }, { background: 'statusBarItem.warningBackground' }],
-    [{ running: false }, { color: 'disabledForeground' }],
-    [{ other: true }, { color: 'charts.green' }],
-  ];
-  for (const [s, want] of cases) assert.deepStrictEqual(colorsFor(statusFor(s)), want, statusFor(s).text);
-  assert.deepStrictEqual(colorsFor(statusFor(on), false), {});
-  const states = [{ running: false }, { running: true }, { ...on }, { ...on, muted: true }, { ...on, phase: 'heard' },
-    { ...on, ignoredRecent: true }, { ...on, done: true }, { other: true }];
-  for (const s of states) assert.ok(TONES[statusFor(s).tone], `no tone for ${statusFor(s).text}`);
-});

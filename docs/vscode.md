@@ -9,9 +9,6 @@ Runs the `mic` voice daemon from inside VS Code, so you do not need a Terminal w
 - Problems show there too: `mic: only silence` (the microphone sends exact silence for 10 seconds, usually a
   missing microphone permission), `mic: no input` (no audio for 4 seconds, usually an unplugged or switched
   device) and, for 8 seconds, `mic: ignored` when you spoke while VS Code was not the focused window.
-- Colors: green text while listening, red text while hearing, blue while transcribing, a yellow background
-  while text waits to be sent or an approval waits, a red background when the microphone is muted or not
-  delivering sound, grey when the daemon is off. `mic.statusColors` turns them off.
 - Hover the item for the details: which window runs the daemon, the microphone, whether it listens, the
   auto-send wait, and when speech was last heard or ignored. `mic: Show status` prints the same to the log.
 - Click the status bar item to mute or unmute. While text is waiting to be sent, a click discards it.
@@ -121,7 +118,6 @@ check System Settings, Privacy & Security, Accessibility, then quit and reopen V
 | `mic.projectPath` | empty | Folder of the daemon project. Empty = an existing `~/Downloads/mic` or `~/mic`, else `~/mic` |
 | `mic.uvPath` | auto | Path to `uv` |
 | `mic.configPath` | empty | Daemon config. Empty = `config.toml` in the project folder |
-| `mic.statusColors` | on | Color the status bar item (see above) |
 | `mic.autoStart` | on | Start with VS Code |
 | `mic.focusClaudeInput` | on | Focus the Claude input before typing |
 | `mic.restartOnCrash` | on | Restart after a crash, at most 3 times a minute |

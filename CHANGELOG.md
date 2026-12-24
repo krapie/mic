@@ -8,8 +8,6 @@ Notable changes to the daemon and the VS Code extension. Versions follow the ext
   speech was ignored because VS Code was not focused (`mic: ignored`).
 - The tooltip and the new `mic: Show status` command show which window runs the daemon, the microphone,
   whether it listens, the auto-send wait, and when speech was last heard or ignored.
-- The status bar item is colored by state: green listening, red hearing, blue transcribing, yellow waiting,
-  red background when muted or broken (`mic.statusColors`).
 - Shared windows show the owner's mute state and its `hearing` / `transcribing` phases (they used to show
   `mic off` while the owner heard speech).
 

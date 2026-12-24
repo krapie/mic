@@ -4,7 +4,7 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { colorsFor, detailsFor, parseLine, splitLines, statusFor, clickAction, expandHome, focusUpdate, SESSION_COMMANDS, pickTab, pickTabAt, fresh, isBusy, resolveProject } = require('./lib');
+const { detailsFor, parseLine, splitLines, statusFor, clickAction, expandHome, focusUpdate, SESSION_COMMANDS, pickTab, pickTabAt, fresh, isBusy, resolveProject } = require('./lib');
 
 // Windows share one daemon. These files let the focused window receive what the owner's daemon asks for.
 const SHARED = process.env.MIC_STATE_DIR || path.join(os.homedir(), '.cache', 'mic');
@@ -252,9 +252,7 @@ function render() {
   tip.appendMarkdown('\n\n---\n\n');
   tip.appendText(details().join('\n'));
   statusItem.tooltip = tip;
-  const c = colorsFor(s, cfg().get('statusColors'));
-  statusItem.backgroundColor = c.background ? new vscode.ThemeColor(c.background) : undefined;
-  statusItem.color = c.color ? new vscode.ThemeColor(c.color) : undefined;
+  statusItem.backgroundColor = s.warn ? new vscode.ThemeColor('statusBarItem.warningBackground') : undefined;
   statusItem.command = 'mic.statusClick';
   statusItem.show();
 }
@@ -631,9 +629,6 @@ function activate(context) {
     vscode.window.onDidChangeWindowState((w) => claimFocus(w.focused))
   );
   const syncTimer = setInterval(sync, 150);
-  context.subscriptions.push(
-    vscode.workspace.onDidChangeConfiguration((e) => e.affectsConfiguration('mic.statusColors') && render())
-  );
   const tooltipTimer = setInterval(render, 5000); // keeps "last heard 12 s ago" current
   // If the owning window closes, the next one takes the daemon over.
   const takeOver = setInterval(() => {
