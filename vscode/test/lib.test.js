@@ -175,3 +175,14 @@ test('detailsFor lists where the daemon runs, the microphone and the last speech
   assert.deepStrictEqual(detailsFor({ running: false }, now), ['Daemon: not running']);
   assert.strictEqual(ago(now - 59_000, now), '59 s ago');
 });
+
+test('only a microphone problem is red; muted, hearing and waiting stay yellow', () => {
+  const { statusFor } = require('../lib');
+  const on = { running: true, ready: true };
+  assert.ok(statusFor({ ...on, input: { ok: false, reason: 'silent' } }).error);
+  assert.ok(statusFor({ other: true, input: { ok: false, reason: 'no_audio' } }).error);
+  for (const s of [{ ...on, muted: true }, { ...on, phase: 'hearing' }, { ...on, pendingLeft: 2 }, { ...on, approval: true }]) {
+    const st = statusFor(s);
+    assert.ok(st.warn && !st.error, st.text);
+  }
+});

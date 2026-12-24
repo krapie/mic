@@ -252,7 +252,9 @@ function render() {
   tip.appendMarkdown('\n\n---\n\n');
   tip.appendText(details().join('\n'));
   statusItem.tooltip = tip;
-  statusItem.backgroundColor = s.warn ? new vscode.ThemeColor('statusBarItem.warningBackground') : undefined;
+  // Red only when the microphone delivers nothing; yellow for everything that wants your attention.
+  const bg = s.error ? 'statusBarItem.errorBackground' : s.warn ? 'statusBarItem.warningBackground' : null;
+  statusItem.backgroundColor = bg ? new vscode.ThemeColor(bg) : undefined;
   statusItem.command = 'mic.statusClick';
   statusItem.show();
 }

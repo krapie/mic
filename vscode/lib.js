@@ -55,7 +55,7 @@ const IGNORED = {
 
 /** Problems and notices that apply to the daemon wherever it runs. */
 function notice(s) {
-  if (s.input && s.input.ok === false) return { ...(INPUT_PROBLEM[s.input.reason] || INPUT_PROBLEM.no_audio), warn: true };
+  if (s.input && s.input.ok === false) return { ...(INPUT_PROBLEM[s.input.reason] || INPUT_PROBLEM.no_audio), warn: true, error: true }; // red: the only red state
   if (s.ignoredRecent) return IGNORED;
   return null;
 }

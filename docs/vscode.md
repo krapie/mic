@@ -8,7 +8,7 @@ Runs the `mic` voice daemon from inside VS Code, so you do not need a Terminal w
   speech meant for mic.
 - Problems show there too: `mic: only silence` (the microphone sends exact silence for 10 seconds, usually a
   missing microphone permission), `mic: no input` (no audio for 4 seconds, usually an unplugged or switched
-  device) and, for 8 seconds, `mic: ignored` when you spoke while VS Code was not the focused window.
+  device; these two have a red background, the only red state) and, for 8 seconds, `mic: ignored` when you spoke while VS Code was not the focused window.
 - Hover the item for the details: which window runs the daemon, the microphone, whether it listens, the
   auto-send wait, and when speech was last heard or ignored. `mic: Show status` prints the same to the log.
 - Click the status bar item to mute or unmute. While text is waiting to be sent, a click discards it.
