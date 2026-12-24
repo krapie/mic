@@ -6,6 +6,11 @@ Runs the `mic` voice daemon from inside VS Code, so you do not need a Terminal w
 - Status bar item: `mic` (waiting), `hearing`, `transcribing`, `heard`, `sending in 3s`, `mic muted`,
   `mic off`. `hearing` follows any speech near the microphone; `heard` or the countdown only appear for
   speech meant for mic.
+- Problems show there too: `mic: only silence` (the microphone sends exact silence for 10 seconds, usually a
+  missing microphone permission), `mic: no input` (no audio for 4 seconds, usually an unplugged or switched
+  device) and, for 8 seconds, `mic: ignored` when you spoke while VS Code was not the focused window.
+- Hover the item for the details: which window runs the daemon, the microphone, whether it listens, the
+  auto-send wait, and when speech was last heard or ignored. `mic: Show status` prints the same to the log.
 - Click the status bar item to mute or unmute. While text is waiting to be sent, a click discards it.
 - Focuses the Claude Code input (`claude-vscode.focus`) right before text is typed.
 - Works in Remote-SSH windows. The extension is a UI extension: it and the daemon run on your Mac,
@@ -50,8 +55,10 @@ Deny presses Esc, which also stops the current turn. The keys can be changed und
 
 ## Several windows
 
-One window runs the daemon; the others show `mic (shared)`. Speech goes to whichever VS Code window is
-focused, and if the owning window closes another one takes over.
+One window runs the daemon; the others show `mic (shared)`, or `mic muted (shared)` when its microphone is off,
+and the same `hearing` / `transcribing` / countdown as the owner. The tooltip names the window that runs it.
+Speech goes to whichever VS Code window is focused; when no VS Code window is focused nothing is typed (the
+status bar says `mic: ignored`). If the owning window closes another one takes over.
 
 ## Commands
 
@@ -63,6 +70,7 @@ focused, and if the owning window closes another one takes over.
 | `mic: Send the waiting text now` | Presses Enter immediately |
 | `mic: Start listening` / `Stop the daemon` | Manage the daemon |
 | `mic: Show log` | Output panel with transcripts and daemon messages |
+| `mic: Show status` | Where the daemon runs, the microphone, listening or not, last heard and ignored |
 | `mic: Install Claude Code hooks` | Adds the hooks behind voice approve and the status bar hints (asks first) |
 | `mic: Open the welcome guide` | The getting started pages |
 

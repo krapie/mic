@@ -317,3 +317,26 @@ def test_replacements_apply_to_transcripts(monkeypatch):
     monkeypatch.setattr(d.dictation, "feed", lambda text, now, spoke_at=None: seen.append(text) or [])
     d._process(b"x", 1.0, 2.0)
     assert seen == ["open Claude Code"]
+
+
+def test_unfocused_speech_is_reported_as_ignored(capsys):
+    d = Daemon(Config(), dry_run=True, events=True)
+    d.handle_control("window 0")
+    assert d._process(b"\x00\x01" * 1600) is False
+    assert {"event": "ignored", "reason": "unfocused"} in events(capsys.readouterr().out)
+
+
+def test_input_watch_notices_a_dead_or_silent_microphone():
+    from mic.daemon import InputWatch
+
+    w = InputWatch(gone_s=4, silent_s=4)
+    w.reset(0)
+    assert w.feed(b"\x01\x00", 1) is None  # sound: fine, no change
+    assert w.feed(b"\x00\x00", 4) is None  # a quiet room is not a fault yet
+    assert w.feed(b"\x00\x00", 5.5) == (False, "silent")  # only zeros for 4 s: no permission
+    assert w.feed(b"\x00\x00", 6) is None  # reported once
+    assert w.feed(b"\x02\x00", 7) == (True, "")
+    assert w.idle(10) is None
+    assert w.idle(11.5) == (False, "no_audio")  # no chunks at all: the device went away
+    w.reset(20)  # unmuted: the stream restarts with a fresh grace period
+    assert w.feed(b"\x01\x00", 20.1) == (True, "")

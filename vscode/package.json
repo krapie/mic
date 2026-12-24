@@ -73,6 +73,10 @@
         "title": "mic: Show log"
       },
       {
+        "command": "mic.showStatus",
+        "title": "mic: Show status (microphone, daemon, last heard)"
+      },
+      {
         "command": "mic.statusClick",
         "title": "mic: Status bar action"
       }

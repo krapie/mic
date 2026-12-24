@@ -131,3 +131,47 @@ test('status bar shows what Claude Code is waiting for, below mic activity', () 
   assert.match(statusFor({ other: true, running: false, approval: true }).text, /approval needed/);
   assert.strictEqual(statusFor(on).text, '$(mic) mic');
 });
+
+test('a shared window shows the phases and the mute of the owner daemon', () => {
+  const { statusFor } = require('../lib');
+  assert.match(statusFor({ other: true, phase: 'hearing' }).text, /hearing/);
+  assert.match(statusFor({ other: true, phase: 'transcribing' }).text, /transcribing/);
+  assert.match(statusFor({ other: true, muted: true }).text, /muted \(shared\)/);
+});
+
+test('statusFor warns when the microphone delivers nothing and says when speech was ignored', () => {
+  const { statusFor } = require('../lib');
+  const on = { running: true, ready: true };
+  assert.match(statusFor({ ...on, input: { ok: false, reason: 'silent' } }).text, /only silence/);
+  assert.match(statusFor({ ...on, input: { ok: false, reason: 'no_audio' } }).text, /no input/);
+  assert.ok(statusFor({ ...on, input: { ok: false, reason: 'silent' } }).warn);
+  assert.match(statusFor({ other: true, input: { ok: false, reason: 'no_audio' } }).text, /no input/);
+  assert.match(statusFor({ ...on, ignoredRecent: true }).text, /ignored/);
+  assert.match(statusFor({ ...on, ignoredRecent: true }).tooltip, /not the focused window/);
+  assert.strictEqual(statusFor({ ...on, input: { ok: true } }).text, '$(mic) mic');
+  // what is happening right now wins over the notices
+  assert.match(statusFor({ ...on, ignoredRecent: true, pendingLeft: 2 }).text, /sending in/);
+});
+
+test('detailsFor lists where the daemon runs, the microphone and the last speech', () => {
+  const { detailsFor, ago } = require('../lib');
+  const now = 1_000_000;
+  const own = detailsFor({ running: true, ready: true, device: 'MacBook Pro Microphone', autoSend: 2.4,
+    heardAt: now - 12_000, ignoredAt: now - 180_000, startedAt: now - 7_200_000 }, now);
+  assert.deepStrictEqual(own, [
+    'Daemon: this window, up 2 h',
+    'Microphone: MacBook Pro Microphone',
+    'Listening: on',
+    'Auto-send: 2.4 s after you stop',
+    'Last heard: 12 s ago',
+    'Last ignored: 3 min ago (VS Code was not focused)',
+    'Types into: the focused VS Code window',
+  ]);
+  const shared = detailsFor({ other: true, owner: 'task', muted: true, input: { ok: false, reason: 'silent' } }, now);
+  assert.strictEqual(shared[0], 'Daemon: in another window (task)');
+  assert.strictEqual(shared[1], 'Microphone: system default (only silence)');
+  assert.strictEqual(shared[2], 'Listening: off (muted)');
+  assert.strictEqual(shared[3], 'Last heard: nothing yet');
+  assert.deepStrictEqual(detailsFor({ running: false }, now), ['Daemon: not running']);
+  assert.strictEqual(ago(now - 59_000, now), '59 s ago');
+});

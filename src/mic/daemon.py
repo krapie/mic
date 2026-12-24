@@ -40,6 +40,53 @@ def resolve_device(spec: str):
     return int(spec) if spec.isdigit() else spec
 
 
+class InputWatch:
+    """Notices a microphone that stopped delivering sound: no chunks at all (the device went away) or
+    only exact zeros (macOS sends those when the app has no microphone permission)."""
+
+    def __init__(self, gone_s: float = 4.0, silent_s: float = 10.0):
+        self.gone_s = gone_s  # no chunks this long: the stream is dead
+        self.silent_s = silent_s  # exact zeros this long (a real microphone always has some noise)
+        self.ok = True
+        self.reason = ""
+        self._last_chunk: float | None = None
+        self._last_sound: float | None = None
+
+    def reset(self, now: float) -> None:
+        """The stream (re)started: give it a fresh grace period."""
+        self._last_chunk = self._last_sound = now
+
+    def feed(self, chunk: bytes, now: float) -> tuple[bool, str] | None:
+        self._last_chunk = now
+        if any(chunk):
+            self._last_sound = now
+        return self._check(now)
+
+    def idle(self, now: float) -> tuple[bool, str] | None:
+        return self._check(now)
+
+    def _check(self, now: float) -> tuple[bool, str] | None:
+        if self._last_chunk is None:
+            return None
+        if now - self._last_chunk >= self.gone_s:
+            ok, reason = False, "no_audio"
+        elif self._last_sound is None or now - self._last_sound >= self.silent_s:
+            ok, reason = False, "silent"
+        else:
+            ok, reason = True, ""
+        if (ok, reason) == (self.ok, self.reason):
+            return None
+        self.ok, self.reason = ok, reason
+        return ok, reason
+
+
+def input_device_name(sd, spec) -> str:
+    try:
+        return str(sd.query_devices(spec, "input")["name"])
+    except Exception:
+        return ""
+
+
 class WindowNotFocused(InjectError):
     """The editor window is not focused. Expected and harmless, so it makes no noise."""
 
@@ -316,7 +363,8 @@ class Daemon:
         """True if the utterance led to an action, i.e. it was meant for us."""
         if self.events and self._window_focused is False:
             self._prev_end = self._auto_sent_at = None
-            return  # editor not focused: nothing could be typed anyway, so do not even transcribe
+            self.emit("ignored", reason="unfocused")  # so the status bar can say why nothing happened
+            return False  # editor not focused: nothing could be typed anyway, so do not even transcribe
         audio = pcm16_to_float32(pcm)
         if rms(audio) < self.cfg.audio.min_rms:
             return False
@@ -421,9 +469,27 @@ class Daemon:
                     "Grant it to the app that launched this (System Settings, Privacy & Security, Accessibility).")
         if self.events:
             threading.Thread(target=self._control_loop, daemon=True).start()
+        device = input_device_name(sd, resolve_device(a.device))
+        if device:
+            log(f"microphone: {device}")
+        watch = InputWatch()
         stream.start()
-        self.emit("ready", muted=False, wake=k.wake[:1], send=k.send[:1], auto_send_s=k.auto_send_s)
+        watch.reset(time.time())
+        self.emit("ready", muted=False, wake=k.wake[:1], send=k.send[:1], auto_send_s=k.auto_send_s, device=device)
         speech_start = 0.0
+
+        def check_input(change: tuple[bool, str] | None) -> None:
+            if change is None:
+                return
+            ok, reason = change
+            if ok:
+                log("🎙  microphone input is back")
+            elif reason == "silent":
+                log("✗ the microphone sends only silence: check System Settings, Privacy & Security, Microphone")
+            else:
+                log("✗ no audio from the microphone: was the device unplugged or switched?")
+            self.emit("input", ok=ok, reason=reason)
+
         try:
             while not self._stop.is_set():
                 if self.muted.is_set():
@@ -434,12 +500,15 @@ class Daemon:
                     while self.muted.is_set() and not self._stop.is_set():
                         self._unmuted.wait(0.5)
                     stream.start()
+                    watch.reset(time.time())
                     continue
                 try:
                     chunk = raw.get(timeout=0.25)
                 except queue.Empty:
+                    check_input(watch.idle(time.time()))
                     self._auto_send_tick(seg.in_speech)
                     continue
+                check_input(watch.feed(chunk, time.time()))
                 if len(chunk) != CHUNK_BYTES:
                     continue
                 was_speaking = seg.in_speech

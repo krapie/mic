@@ -2,6 +2,15 @@
 
 Notable changes to the daemon and the VS Code extension. Versions follow the extension's tags.
 
+## Unreleased
+
+- The status bar says when the microphone delivers nothing (`mic: only silence`, `mic: no input`) and when
+  speech was ignored because VS Code was not focused (`mic: ignored`).
+- The tooltip and the new `mic: Show status` command show which window runs the daemon, the microphone,
+  whether it listens, the auto-send wait, and when speech was last heard or ignored.
+- Shared windows show the owner's mute state and its `hearing` / `transcribing` phases (they used to show
+  `mic off` while the owner heard speech).
+
 ## 0.6.0
 
 - Sentences ending like a request ("~줘", "~주세요", "please") are sent after about 1 second.

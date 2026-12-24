@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Status bar: `mic: only silence`, `mic: no input` and `mic: ignored` (VS Code was not focused).
+- Hover for details, or run `mic: Show status`: which window runs the daemon, microphone, last heard.
+- Shared windows show the owner's mute and phases instead of `mic (shared)` or `mic off`.
+
 ## 0.6.0
 
 - `mic: Install Claude Code hooks`: lets mic know when Claude Code asks for permission, so you can say

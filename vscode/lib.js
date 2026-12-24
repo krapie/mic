@@ -34,19 +34,58 @@ function attention(s) {
   return null;
 }
 
-/** Status bar text for a state: { running, ready, muted, soft, pendingLeft (seconds or null), error }. */
+const INPUT_PROBLEM = {
+  silent: {
+    text: '$(warning) mic: only silence',
+    tooltip:
+      'The microphone sends only silence. Check System Settings, Privacy & Security, Microphone for VS Code, ' +
+      'and the input device in Sound settings.',
+  },
+  no_audio: {
+    text: '$(warning) mic: no input',
+    tooltip: 'No audio arrives from the microphone. Was the device unplugged or switched? Stop and start mic to reopen it.',
+  },
+};
+
+const IGNORED = {
+  text: '$(eye-closed) mic: ignored',
+  tooltip: 'You spoke while VS Code was not the focused window, so nothing was typed. mic only types into a focused VS Code window.',
+  warn: false,
+};
+
+/** Problems and notices that apply to the daemon wherever it runs. */
+function notice(s) {
+  if (s.input && s.input.ok === false) return { ...(INPUT_PROBLEM[s.input.reason] || INPUT_PROBLEM.no_audio), warn: true };
+  if (s.ignoredRecent) return IGNORED;
+  return null;
+}
+
+/**
+ * Status bar text for a state: { running, ready, muted, soft, pendingLeft (seconds or null), other (the
+ * daemon runs in another window), input ({ ok, reason }), ignoredRecent }.
+ */
 function statusFor(s) {
   if (s.other && !s.phase) {
     const a = attention(s);
     if (a) return a;
+    const n = notice(s);
+    if (n) return n;
+    if (s.muted) {
+      return {
+        text: '$(mute) mic muted (shared)',
+        tooltip: 'The daemon runs in another window and its microphone is off. Click to turn it on.',
+        warn: true,
+      };
+    }
     return {
       text: '$(mic) mic (shared)',
       tooltip: 'The daemon runs in another window; speech goes to whichever window is focused. Click to mute or unmute.',
       warn: false,
     };
   }
-  if (!s.running) return { text: '$(circle-slash) mic off', tooltip: 'mic daemon is not running. Click to start.', warn: false };
-  if (!s.ready) return { text: '$(sync~spin) mic starting', tooltip: 'Loading the speech model...', warn: false };
+  // A shared window is "running" through the owner's daemon: show its phases, not "mic off".
+  if (!s.running && !s.other) return { text: '$(circle-slash) mic off', tooltip: 'mic daemon is not running. Click to start.', warn: false };
+  if (!s.ready && !s.other) return { text: '$(sync~spin) mic starting', tooltip: 'Loading the speech model...', warn: false };
   if (s.muted) {
     return {
       text: '$(mute) mic muted',
@@ -68,7 +107,39 @@ function statusFor(s) {
   if (s.phase === 'heard') return { text: '$(check) heard', tooltip: 'Recognised.', warn: false };
   const a = attention(s);
   if (a) return a;
+  const n = notice(s);
+  if (n) return n;
   return { text: '$(mic) mic', tooltip: 'Listening for "Hey Claude". Click to mute.', warn: false };
+}
+
+/** "12 s ago", "3 min ago", "2 h ago". */
+function ago(at, now) {
+  const s = Math.max(0, Math.round((now - at) / 1000));
+  if (s < 60) return `${s} s ago`;
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  return `${Math.floor(s / 3600)} h ago`;
+}
+
+/**
+ * The lines of the status details (tooltip and "mic: Show status"): where the daemon runs, which
+ * microphone, whether it listens, the auto-send wait, and when speech was last heard or ignored.
+ */
+function detailsFor(s, now) {
+  const lines = [];
+  if (s.other) lines.push(`Daemon: in another window${s.owner ? ` (${s.owner})` : ''}`);
+  else if (!s.running) lines.push('Daemon: not running');
+  else lines.push(`Daemon: this window${s.startedAt ? `, up ${ago(s.startedAt, now).replace(' ago', '')}` : ''}`);
+  if (s.running || s.other) {
+    let mic = `Microphone: ${s.device || 'system default'}`;
+    if (s.input && s.input.ok === false) mic += s.input.reason === 'silent' ? ' (only silence)' : ' (no input)';
+    lines.push(mic);
+    lines.push(`Listening: ${s.muted ? (s.soft ? 'paused by voice (say "Hey Claude, mic on")' : 'off (muted)') : 'on'}`);
+    if (s.autoSend) lines.push(`Auto-send: ${Number(s.autoSend).toFixed(1)} s after you stop`);
+    lines.push(`Last heard: ${s.heardAt ? ago(s.heardAt, now) : 'nothing yet'}`);
+    if (s.ignoredAt) lines.push(`Last ignored: ${ago(s.ignoredAt, now)} (VS Code was not focused)`);
+    lines.push('Types into: the focused VS Code window');
+  }
+  return lines;
 }
 
 /** Whether there is something Esc should force stop. Otherwise Esc keeps its normal meaning. */
@@ -155,4 +226,4 @@ function expandHome(p, home) {
   return p === '~' ? home : p.startsWith('~/') ? home + p.slice(1) : p;
 }
 
-module.exports = { pickTabAt, fresh, attention, pickTab, SESSION_COMMANDS, focusUpdate, PREFIX, parseLine, splitLines, statusFor, clickAction, isBusy, expandHome, resolveProject };
+module.exports = { detailsFor, ago, notice, pickTabAt, fresh, attention, pickTab, SESSION_COMMANDS, focusUpdate, PREFIX, parseLine, splitLines, statusFor, clickAction, isBusy, expandHome, resolveProject };

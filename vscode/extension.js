@@ -4,7 +4,7 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { parseLine, splitLines, statusFor, clickAction, expandHome, focusUpdate, SESSION_COMMANDS, pickTab, pickTabAt, fresh, isBusy, resolveProject } = require('./lib');
+const { detailsFor, parseLine, splitLines, statusFor, clickAction, expandHome, focusUpdate, SESSION_COMMANDS, pickTab, pickTabAt, fresh, isBusy, resolveProject } = require('./lib');
 
 // Windows share one daemon. These files let the focused window receive what the owner's daemon asks for.
 const SHARED = process.env.MIC_STATE_DIR || path.join(os.homedir(), '.cache', 'mic');
@@ -25,6 +25,12 @@ let tickTimer = null;
 let crashTimes = [];
 const ALREADY_RUNNING = 75; // daemon exit code: another daemon holds the lock
 const state = { running: false, ready: false, muted: false, soft: false, other: false, pendingUntil: null };
+// Shown in the tooltip and shared with the other windows: which microphone, whether audio arrives, when
+// speech was last heard or ignored (spoken while VS Code was not focused), the auto-send wait.
+const SHARED_FIELDS = ['muted', 'soft', 'device', 'input', 'heardAt', 'ignoredAt', 'autoSend', 'startedAt', 'owner'];
+const IGNORED_SHOWN_MS = 8000;
+let ignoredTimer = null;
+let phaseAt = 0;
 
 function cfg() {
   return vscode.workspace.getConfiguration('mic');
@@ -129,9 +135,11 @@ function control(line) {
 const PHASE_MS = { hearing: 35000, transcribing: 30000, heard: 1500 }; // how long each may be shown
 let phaseTimer = null;
 let lastActivity = null;
+let lastPhaseAt = null;
 
 function setPhase(phase) {
   clearTimeout(phaseTimer);
+  phaseAt = Date.now();
   state.phase = PHASE_MS[phase] ? phase : null;
   if (state.phase) phaseTimer = setTimeout(() => setPhase(null), PHASE_MS[state.phase]);
   render();
@@ -169,8 +177,16 @@ function sync() {
     const activity = state.other && readJson(ACTIVITY_FILE);
     if (activity && activity.id !== lastActivity) {
       lastActivity = activity.id;
+      const ignoredBefore = state.ignoredAt;
+      for (const k of SHARED_FIELDS) state[k] = activity[k];
+      if (state.ignoredAt && state.ignoredAt !== ignoredBefore) showIgnoredFor();
       state.pendingUntil = activity.pendingUntil > Date.now() ? activity.pendingUntil : null;
-      setPhase(activity.phase);
+      if (activity.phaseAt !== lastPhaseAt) {
+        lastPhaseAt = activity.phaseAt;
+        setPhase(activity.phase);
+      } else {
+        render();
+      }
     }
     return;
   }
@@ -206,19 +222,36 @@ function updateBusy() {
 /** Tell the other windows what the daemon is doing. */
 function share() {
   if (child) {
+    const shared = {};
+    for (const k of SHARED_FIELDS) shared[k] = state[k];
     writeJson(ACTIVITY_FILE, {
-      id: `${Date.now()}-${Math.random()}`, phase: state.phase, pendingUntil: state.pendingUntil,
+      id: `${Date.now()}-${Math.random()}`, phase: state.phase, phaseAt, pendingUntil: state.pendingUntil, ...shared,
     });
   }
+}
+
+/** Re-render when the "ignored" notice should go away. */
+function showIgnoredFor() {
+  clearTimeout(ignoredTimer);
+  ignoredTimer = setTimeout(render, IGNORED_SHOWN_MS + 50);
+}
+
+function details() {
+  return detailsFor(state, Date.now());
 }
 
 function render() {
   updateBusy();
   const pendingLeft = state.pendingUntil ? (state.pendingUntil - Date.now()) / 1000 : null;
-  const s = statusFor({ ...state, pendingLeft: pendingLeft != null && pendingLeft > 0 ? pendingLeft : null });
+  const ignoredRecent = !!state.ignoredAt && Date.now() - state.ignoredAt < IGNORED_SHOWN_MS;
+  const s = statusFor({ ...state, ignoredRecent, pendingLeft: pendingLeft != null && pendingLeft > 0 ? pendingLeft : null });
   if (statusItem.text !== s.text) output.appendLine(`status bar: ${s.text}`);
   statusItem.text = s.text;
-  statusItem.tooltip = s.tooltip;
+  const tip = new vscode.MarkdownString();
+  tip.appendText(s.tooltip);
+  tip.appendMarkdown('\n\n---\n\n');
+  tip.appendText(details().join('\n'));
+  statusItem.tooltip = tip;
   statusItem.backgroundColor = s.warn ? new vscode.ThemeColor('statusBarItem.warningBackground') : undefined;
   statusItem.command = 'mic.statusClick';
   statusItem.show();
@@ -256,8 +289,14 @@ function handleEvent(ev) {
       state.ready = true;
       state.other = false;
       state.muted = !!ev.muted;
+      state.device = ev.device || '';
+      state.autoSend = ev.auto_send_s;
+      state.startedAt = Date.now();
+      state.input = { ok: true, reason: '' };
+      state.owner = vscode.workspace.name || '';
       lastFocusSent = null; // sync() sends the current value
       lastFolderSent = null;
+      share();
       render();
       break;
     case 'already_running':
@@ -268,7 +307,27 @@ function handleEvent(ev) {
       state.muted = !!ev.muted;
       state.soft = !!ev.soft;
       if (state.muted) setPending(0);
+      share();
       render();
+      break;
+    case 'input':
+      state.input = { ok: !!ev.ok, reason: ev.reason || '' };
+      share();
+      render();
+      break;
+    case 'ignored':
+      state.ignoredAt = Date.now();
+      showIgnoredFor();
+      share();
+      render();
+      break;
+    case 'heard':
+      state.heardAt = Date.now();
+      share();
+      break;
+    case 'tuned':
+      state.autoSend = ev.auto_send_s;
+      share();
       break;
     case 'activity':
       setPhase(ev.phase);
@@ -300,7 +359,7 @@ function handleEvent(ev) {
       setPending(0);
       break;
     default:
-      break; // wake / heard: already in the log
+      break; // wake: already in the log
   }
 }
 
@@ -542,6 +601,12 @@ function activate(context) {
     control('forcestop');
   });
   reg('mic.showLog', () => output.show());
+  reg('mic.showStatus', () => {
+    output.appendLine('--- status ---');
+    for (const line of details()) output.appendLine(line);
+    output.show(true);
+    vscode.window.showInformationMessage(`mic: ${details().slice(0, 3).join('. ')}.`);
+  });
   const walkthrough = () => vscode.commands.executeCommand('workbench.action.openWalkthrough', 'krapie.mic-voice#mic.welcome', false);
   reg('mic.openWalkthrough', walkthrough);
   if (!context.globalState.get('mic.welcomed')) {
@@ -564,6 +629,7 @@ function activate(context) {
     vscode.window.onDidChangeWindowState((w) => claimFocus(w.focused))
   );
   const syncTimer = setInterval(sync, 150);
+  const tooltipTimer = setInterval(render, 5000); // keeps "last heard 12 s ago" current
   // If the owning window closes, the next one takes the daemon over.
   const takeOver = setInterval(() => {
     if (state.other && !child && !daemonAlive()) start();
@@ -571,6 +637,7 @@ function activate(context) {
   context.subscriptions.push({
     dispose: () => {
       clearInterval(syncTimer);
+      clearInterval(tooltipTimer);
       clearInterval(takeOver);
       claimFocus(false);
     },
