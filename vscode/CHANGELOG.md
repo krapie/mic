@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.1
 
 - Status bar: `mic: only silence`, `mic: no input` and `mic: ignored` (VS Code was not focused).
 - Hover for details, or run `mic: Show status`: which window runs the daemon, microphone, last heard.

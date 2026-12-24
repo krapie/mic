@@ -2,7 +2,7 @@
 
 Notable changes to the daemon and the VS Code extension. Versions follow the extension's tags.
 
-## Unreleased
+## 0.6.1
 
 - The status bar says when the microphone delivers nothing (`mic: only silence`, `mic: no input`) and when
   speech was ignored because VS Code was not focused (`mic: ignored`).
