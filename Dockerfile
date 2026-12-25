@@ -5,6 +5,8 @@ FROM python:3.12-slim
 
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 
+# ffmpeg decodes audio files for `mic transcribe` (timing a model on this machine); `mic serve` takes raw PCM.
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
 RUN useradd --create-home mic
 WORKDIR /app
 COPY pyproject.toml uv.lock README.md LICENSE ./

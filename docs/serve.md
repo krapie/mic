@@ -54,6 +54,9 @@ to be usable and `small` to be borderline there. Measure on the machine itself b
 uv run mic transcribe --repeat 3 some-sentence.wav     # prints the load time, then the time per decode
 ```
 
+Both images include ffmpeg, so the same command runs inside a container, for example
+`kubectl exec deploy/mic -- mic transcribe --repeat 3 /tmp/sentence.wav` on the GPU image.
+
 Choose the model in `config.toml` (`[stt] faster_model = "base"`), or with `MIC_FASTER_MODEL` in a container.
 If the server is too slow for the model you want, run `mic serve` on a faster machine (your Mac works, with
 MLX and `large-v3-turbo`) and point the web app at it: the web side only needs a URL and a token.
