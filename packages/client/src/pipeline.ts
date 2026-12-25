@@ -22,6 +22,7 @@ export class MicPipeline {
   private inflight = 0
   private state: MicState = 'off'
   private active = false
+  private stopped = false
   private now: () => number
 
   constructor(private o: PipelineOptions) {
@@ -49,7 +50,11 @@ export class MicPipeline {
   /** Ask for the microphone and start. Call from a click. */
   async start(): Promise<void> {
     await this.client.open()
-    this.capture = await MicCapture.start({ deviceId: this.o.deviceId, onFrame: (f) => this.pushFrame(f) })
+    if (this.stopped) return
+    const capture = await MicCapture.start({ deviceId: this.o.deviceId, onFrame: (f) => this.pushFrame(f) })
+    // stop() can run while the service or the permission prompt is awaited: do not leave the microphone on after it.
+    if (this.stopped) return capture.stop()
+    this.capture = capture
     this.muted = false
     this.active = true
     this.state = 'idle'
@@ -90,8 +95,9 @@ export class MicPipeline {
     this.publish()
   }
 
-  /** Release the microphone and end the session on this side. */
+  /** Release the microphone and end the session on this side. Final: make a new pipeline to start again. */
   stop(): void {
+    this.stopped = true
     this.capture?.stop()
     this.capture = null
     this.client.dispose()
