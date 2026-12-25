@@ -87,8 +87,8 @@ export class MicClient {
     const run = this.chain.then(async () => {
       if (this.disposed) return undefined
       const pcm = new Uint8Array(u.pcm.buffer, u.pcm.byteOffset, u.pcm.byteLength)
-      return this.apply(
-        await this.call<Reply>('/utterance', {
+      const post = () =>
+        this.call<Reply>('/utterance', {
           body: pcm as unknown as BodyInit,
           headers: {
             'Content-Type': 'application/octet-stream',
@@ -96,6 +96,13 @@ export class MicClient {
             'X-Mic-Duration-Ms': String(Math.round(u.durationMs)),
             'X-Mic-Ended-Ago-Ms': String(Math.max(0, Math.round(this.now() - u.endedAtMs))),
           },
+        })
+      return this.apply(
+        await post().catch(async (e: unknown) => {
+          // The service restarted and forgot the session: open it again and send the sentence once more.
+          if (!(e instanceof MicHttpError && e.status === 404) || this.disposed) throw e
+          await this.open()
+          return post()
         }),
       )
     })

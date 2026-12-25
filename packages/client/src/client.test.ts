@@ -153,3 +153,25 @@ test('control re-arms the timer from the reply, and dispose stops everything', a
   h.client.dispose()
   assert.equal(await h.client.send(utt()), undefined)
 })
+
+test('a restarted service that forgot the session gets it again, once', async () => {
+  const paths: string[] = []
+  let known = false
+  const got: string[] = []
+  const errors: string[] = []
+  const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
+  const c = new MicClient({
+    baseUrl: '/mic',
+    session: 'web',
+    onActions: (a) => got.push(...a.map((x) => x.text)),
+    onError: (e) => errors.push(e.message),
+    fetch: (async (url: string) => {
+      paths.push(url)
+      if (url.endsWith('/session')) return (known = true), reply({})
+      return known ? reply({ actions: [{ kind: 'type', text: 'hi' }], send_in_s: null, auto_send_s: 3 }) : reply({ error: 'unknown session' }, 404)
+    }) as typeof fetch,
+  })
+  await c.send({ pcm: new Int16Array(4), durationMs: 1, endedAtMs: 0 })
+  assert.deepEqual(paths, ['/mic/utterance', '/mic/session', '/mic/utterance'])
+  assert.deepEqual([got, errors], [['hi'], []])
+})
