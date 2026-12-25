@@ -37,8 +37,29 @@ def cmd_devices(args, cfg) -> int:
     return 0
 
 
+# Container settings: each variable, when set, replaces one [stt] field of config.toml.
+ENV_STT = (
+    ("MIC_STT_BACKEND", "backend"),
+    ("MIC_FASTER_MODEL", "faster_model"),
+    ("MIC_FASTER_COMPUTE", "faster_compute"),
+    ("MIC_FASTER_DEVICE", "faster_device"),
+    ("MIC_LANGUAGE", "language"),
+)
+
+
+def apply_env(cfg, environ=None) -> None:
+    import os
+
+    environ = os.environ if environ is None else environ
+    for env, field in ENV_STT:
+        if environ.get(env):
+            setattr(cfg.stt, field, environ[env])
+
+
 def cmd_transcribe(args, cfg) -> int:
     from .stt import make_transcriber
+
+    apply_env(cfg)
 
     t = make_transcriber(cfg.stt)
     t0 = time.time()
@@ -207,9 +228,7 @@ def cmd_serve(args, cfg) -> int:
 
     from .serve import run_server
 
-    for env, field in (("MIC_FASTER_MODEL", "faster_model"), ("MIC_STT_BACKEND", "backend")):
-        if os.environ.get(env):
-            setattr(cfg.stt, field, os.environ[env])
+    apply_env(cfg)
     token = os.environ.get("MIC_SERVE_TOKEN", "")
     if args.token_file:
         token = Path(args.token_file).read_text().strip()

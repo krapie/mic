@@ -58,9 +58,26 @@ Choose the model in `config.toml` (`[stt] faster_model = "base"`), or with `MIC_
 If the server is too slow for the model you want, run `mic serve` on a faster machine (your Mac works, with
 MLX and `large-v3-turbo`) and point the web app at it: the web side only needs a URL and a token.
 
+### On an NVIDIA GPU
+
+`Dockerfile.cuda` builds the same service with CUDA 12 and cuDNN 9 and bakes the model in (`large-v3-turbo` by
+default, `--build-arg MODEL=...`), so a new machine starts without a download. It runs with
+`faster_device = "cuda"` and `faster_compute = "float16"`. The host needs an NVIDIA driver for CUDA 12.6
+(560 or newer). The `serve-v*` tag publishes it as `ghcr.io/<owner>/mic-serve:<version>-cuda`.
+
+```bash
+docker build -f Dockerfile.cuda -t mic-serve:cuda .
+docker run --gpus all -p 127.0.0.1:8765:8765 -e MIC_SERVE_TOKEN=... mic-serve:cuda
+```
+
+Elsewhere `faster_device` stays `cpu` (the default); set it to `cuda` only where CUDA 12 and cuDNN 9 are
+installed, with `faster_compute = "float16"` (`int8` is the CPU choice).
+
 ## Settings
 
 `config.toml` works as for the desktop daemon (`[stt]`, `[keywords]`, `[audio]`). The keyword settings
 (`conversation_s`, `auto_send_cue_s`, phrases) apply to every session; the auto-send wait is learned per session.
-`stt.replacements` fixes words Whisper keeps getting wrong. `stt.initial_prompt` biases decoding; the client adds
+In a container these variables replace `[stt]` fields for `mic serve` and `mic transcribe`:
+`MIC_STT_BACKEND`, `MIC_FASTER_MODEL`, `MIC_FASTER_COMPUTE`, `MIC_FASTER_DEVICE`, `MIC_LANGUAGE`.
+Log lines start with a level word (`INFO`, `ERROR`). `stt.replacements` fixes words Whisper keeps getting wrong. `stt.initial_prompt` biases decoding; the client adds
 its own `vocab` words to it.

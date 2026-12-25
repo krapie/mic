@@ -36,6 +36,9 @@ class SttConfig:
     faster_model: str = "small"
     faster_compute: str = "int8"
     faster_threads: int = 0
+    # "cpu", or "cuda" for an NVIDIA GPU (needs CUDA 12 and cuDNN 9, as in Dockerfile.cuda; then set
+    # faster_compute = "float16"). "auto" picks cuda whenever CTranslate2 sees a driver.
+    faster_device: str = "cpu"
     # "auto" detects per utterance (good for mixed ko/en), or "ko" / "en".
     language: str = "auto"
     # Biases decoding toward your vocabulary. Keep it short.

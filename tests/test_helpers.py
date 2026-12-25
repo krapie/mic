@@ -67,3 +67,12 @@ def test_hooks_save_keeps_backup(tmp_path):
     assert json.loads(backup.read_text()) == {"a": 1}
     assert "mic-hook" in f.read_text()
     assert hooks.save(tmp_path / "new" / "s.json", {}) is None
+
+
+def test_env_replaces_stt_fields_only_when_set():
+    from mic.cli import apply_env
+
+    cfg = Config()
+    apply_env(cfg, {"MIC_FASTER_DEVICE": "cuda", "MIC_FASTER_COMPUTE": "float16", "MIC_LANGUAGE": ""})
+    assert (cfg.stt.faster_device, cfg.stt.faster_compute) == ("cuda", "float16")
+    assert cfg.stt.language == Config().stt.language

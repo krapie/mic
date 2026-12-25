@@ -33,8 +33,9 @@ SESSION_TTL_S = 6 * 3600
 _SAFE_ID = re.compile(r"[^A-Za-z0-9_.-]")
 
 
-def log(msg: str) -> None:
-    print(f"{time.strftime('%H:%M:%S')} {msg}", flush=True)
+def log(msg: str, level: str = "INFO") -> None:
+    # The level word lets log collectors that keep only leveled lines (INFO, ERROR) keep these.
+    print(f"{time.strftime('%H:%M:%S')} {level} {msg}", flush=True)
 
 
 def action_json(a: Action) -> dict:
@@ -216,7 +217,7 @@ class Service:
         except (ValueError, json.JSONDecodeError):
             return 400, {"error": "bad request"}
         except Exception as e:  # a bad utterance must not kill the service
-            log(f"✗ {type(e).__name__}: {e}")
+            log(f"✗ {type(e).__name__}: {e}", "ERROR")
             return 500, {"error": "internal error"}
 
 
@@ -269,7 +270,7 @@ def is_loopback(host: str) -> bool:
 
 def run_server(cfg: Config, host: str, port: int, token: str, state_dir: Path, log_transcripts: bool = False) -> int:
     if not token and not is_loopback(host):
-        log("✗ refusing to listen on a network address without a token: set MIC_SERVE_TOKEN")
+        log("✗ refusing to listen on a network address without a token: set MIC_SERVE_TOKEN", "ERROR")
         return 2
     service = Service(cfg, token=token, state_dir=state_dir, log_transcripts=log_transcripts)
     log(f"loading the speech model ({service.info()['backend']}: {service.info()['model']}) ...")

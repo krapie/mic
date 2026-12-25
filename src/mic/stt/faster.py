@@ -1,4 +1,5 @@
-"""faster-whisper (CTranslate2): runs on a plain CPU, so it works on a Linux server without a GPU.
+"""faster-whisper (CTranslate2): runs on a plain CPU, so it works on a Linux server without a GPU (or on an
+NVIDIA GPU with `stt.faster_device`).
 
 Whisper always encodes a 30 second window, so the time per utterance depends on the model size and
 the CPU, not on how long you spoke. Pick the model with `stt.faster_model`, and measure it with
@@ -22,7 +23,7 @@ class FasterTranscriber(BaseTranscriber):
             from faster_whisper import WhisperModel
 
             self._model = WhisperModel(
-                self.cfg.faster_model, device="cpu", compute_type=self.cfg.faster_compute,
+                self.cfg.faster_model, device=self.cfg.faster_device, compute_type=self.cfg.faster_compute,
                 cpu_threads=self.cfg.faster_threads,
             )
         return self._model

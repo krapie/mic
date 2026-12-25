@@ -1,0 +1,40 @@
+# mic serve on an NVIDIA GPU: the same service as ./Dockerfile, with CUDA 12 + cuDNN 9 for CTranslate2
+# (faster-whisper) and the Whisper model baked in, so a new node starts without a download.
+#   docker build -f Dockerfile.cuda -t mic-serve:cuda .
+#   docker run --gpus all -p 127.0.0.1:8765:8765 -e MIC_SERVE_TOKEN=... mic-serve:cuda
+# Needs an NVIDIA driver on the host that supports CUDA 12.6 (driver 560 or newer).
+FROM nvidia/cuda:12.6.3-cudnn-runtime-ubuntu24.04
+
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+
+# A uv-managed Python outside /root, readable by the unprivileged user.
+ENV UV_PYTHON_INSTALL_DIR=/opt/python \
+    UV_PYTHON_PREFERENCE=only-managed \
+    UV_LINK_MODE=copy
+# Fixed uid: the Ubuntu base already has uid 1000 (ubuntu); Kubernetes runs this as 10001.
+RUN useradd --create-home --uid 10001 mic
+WORKDIR /app
+COPY pyproject.toml uv.lock README.md LICENSE ./
+COPY src ./src
+RUN uv python install 3.12 && uv sync --locked --no-dev --python 3.12 && rm -rf /root/.cache/uv
+
+# The model, baked in. MODEL is a faster-whisper size or a Hugging Face repo id; MODEL_REVISION pins it.
+ARG MODEL=large-v3-turbo
+ARG MODEL_REVISION=
+RUN /app/.venv/bin/python -c "import sys; from faster_whisper.utils import download_model; \
+p = download_model(sys.argv[1], output_dir='/models/whisper', revision=sys.argv[2] or None); print('model in', p)" \
+    "$MODEL" "$MODEL_REVISION" && chmod -R a+rX /models
+
+USER mic
+ENV PATH="/app/.venv/bin:$PATH" \
+    HF_HUB_OFFLINE=1 \
+    HF_HOME=/home/mic/.cache/huggingface \
+    MIC_STATE_DIR=/home/mic/.cache/mic \
+    MIC_STT_BACKEND=faster-whisper \
+    MIC_FASTER_MODEL=/models/whisper \
+    MIC_FASTER_DEVICE=cuda \
+    MIC_FASTER_COMPUTE=float16
+# Only the learned pause lives here; the model is in /models.
+VOLUME /home/mic/.cache
+EXPOSE 8765
+CMD ["mic", "serve", "--host", "0.0.0.0", "--port", "8765"]
