@@ -163,6 +163,9 @@ class LiveConfig:
     # The language you speak most. The macOS engine handles one: English words inside Korean come out in
     # Hangul until Whisper corrects them.
     locale: str = "ko_KR"
+    # Recognisers running side by side, their windows shifted against each other. One brings new words about
+    # every second, four about every quarter of a second, for more work while you speak.
+    lanes: int = 4
     # How that engine spells the wake phrase, in addition to keywords.wake.
     wake: list[str] = field(default_factory=lambda: ["헤이 클로드", "헤이 클라우드", "케이 클로드", "hey 클로드"])
 

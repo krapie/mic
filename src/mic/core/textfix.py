@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from difflib import SequenceMatcher
 
 
 def apply_replacements(text: str, mapping: dict[str, str]) -> str:
@@ -25,3 +26,14 @@ def edit(old: str, new: str) -> tuple[int, str]:
             break
         same += 1
     return len(old) - same, new[same:]
+
+
+def follow(shown: str, heard: str) -> str:
+    """The next live text: keep what is on screen and take only the end from the newest result. The engine's
+    results disagree about earlier words, and swapping those back and forth would flicker."""
+    blocks = [b for b in SequenceMatcher(None, shown, heard, autojunk=False).get_matching_blocks() if b.size >= 2]
+    if not blocks:
+        return heard
+    last = blocks[-1]
+    rest = heard[last.b + last.size :]
+    return shown[: last.a + last.size] + rest if rest else shown

@@ -94,6 +94,7 @@ approval_needs_hook = true   # only press them while the hook says a prompt is o
 # when the sentence is over.
 enabled = false
 locale = "ko_KR"       # the language you speak most; English inside Korean is in Hangul until Whisper corrects it
+lanes = 4              # 4: new words about every quarter of a second. 1: every second, for less work
 wake = ["헤이 클로드", "헤이 클라우드", "케이 클로드", "hey 클로드"]   # how the macOS engine spells the wake phrase
 
 [ui]

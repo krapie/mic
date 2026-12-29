@@ -4,7 +4,7 @@ import pytest
 
 from mic.config import Config, KeywordConfig
 from mic.core.keywords import Dictation
-from mic.core.textfix import edit
+from mic.core.textfix import edit, follow
 from mic.daemon import Daemon
 
 WAKE = Config().live.wake
@@ -22,6 +22,9 @@ class Screen:
     def replace(self, backspaces, text):
         assert backspaces <= len(self.text)
         self.text = self.text[: len(self.text) - backspaces] + text
+
+    def release(self):
+        pass
 
     def clear(self, keys):
         self.text = ""
@@ -77,6 +80,37 @@ def test_edit():
     assert edit("abc", "") == (3, "")
 
 
+@pytest.mark.parametrize("shown, heard, result", [
+    ("", "리에팅", "리에팅"),
+    ("리에팅 업데이트", "리 업데이트하고", "리에팅 업데이트하고"),  # an earlier word does not flicker
+    ("것 같아 커믹하", "것 같아 커밋하고 푸", "것 같아 커밋하고 푸"),  # the end is corrected
+    ("돌린 다음에 풀", "돌린 다음에", "돌린 다음에 풀"),  # a result that lags behind changes nothing
+    ("완전히", "다른 말", "다른 말"),
+])
+def test_follow(shown, heard, result):
+    assert follow(shown, heard) == result
+
+
+def test_your_clipboard_comes_back_once_after_live_text(monkeypatch):
+    import mic.injector as inj
+
+    board = ["mine"]
+    monkeypatch.setattr(inj, "_pbcopy", lambda t: board.__setitem__(0, t))
+    monkeypatch.setattr(inj, "_pbpaste", lambda: board[0])
+    monkeypatch.setattr(inj, "press_combo", lambda kb, combo: None)
+    p = inj.PasteInjector(Config().output)
+    monkeypatch.setattr(p, "_guard", lambda: None)
+    monkeypatch.setattr(p, "_kb", lambda: None)
+    p.replace(0, "a")
+    p.replace(1, "b")
+    p.release()
+    assert board == ["mine"]
+    p.replace(0, "c")
+    board[0] = "copied meanwhile"
+    p.release()
+    assert board == ["copied meanwhile"]
+
+
 @pytest.mark.parametrize("said, shown", [
     ("헤이", None), ("헤이클로드", ""), ("헤이클로드 리에팅 업데이트", "리에팅 업데이트"), ("케이 클로드야 이거 봐", "이거 봐"),
     ("그냥 하는 말", None), ("Hey Claude, 이 함수 고쳐", "이 함수 고쳐"),
@@ -108,6 +142,14 @@ def test_whisper_replaces_live_text_and_only_that_is_sent(d):
     assert show(d, 2, "그리고 파이 테스트") == "commit 하고 push 해줘 그리고 파이 테스트"
     assert finish(d, 2, "그리고 pytest send") == ""
     assert d.injector.sent == ["commit 하고 push 해줘 그리고 pytest"]
+
+
+def test_live_text_does_not_come_back_after_whisper(d):
+    show(d, 1, "헤이클로드 커밋하고 푸쉬해줘")
+    d.transcriber = Hears("Hey Claude, commit 하고 push 해줘")
+    d._process(LOUD, time.time() - 1, time.time())
+    d._show_live()  # the live thread wakes up before the worker is done with the utterance
+    assert d.injector.text == "commit 하고 push 해줘"
 
 
 def test_next_utterance_waits_for_its_turn(d):

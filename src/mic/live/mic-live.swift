@@ -1,10 +1,10 @@
 // On-device streaming speech to text for `[live] enabled = true` (macOS 26 or later).
 //
-// usage:  mic-live <locale> [--install]
+// usage:  mic-live <locale> [lanes] [--install]
 // stdin:  frames of 1 type byte + UInt32 little-endian length + payload
 //         A = audio (16 kHz mono PCM16; the first one after E or X starts a new id), E = end, X = drop it
-// stdout: one JSON object per line: {"ready":true}, {"id":1,"stable":"...","tail":"...","done":false}
-//         stable never changes any more, tail still may. {"error":"..."} ends the process.
+// stdout: one JSON object per line: {"ready":true}, {"id":1,"text":"..."} (all of the utterance
+//         so far, any of it may still change). {"error":"..."} ends the process.
 import AVFoundation
 import Foundation
 import Speech
@@ -37,54 +37,106 @@ func makeTranscriber(_ locale: Locale) -> SpeechTranscriber {
         locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults, .fastResults], attributeOptions: [])
 }
 
-/// One utterance: its own analyzer, so results can never leak into the next one.
-final class Utterance: @unchecked Sendable {
-    let id: Int
-    let input: AsyncStream<AnalyzerInput>.Continuation
-    let analyzer: SpeechAnalyzer
-    private var reader: Task<Void, Never>?
-    private var dropped = false
+/// The engine answers once per window of 0.96 s. Several transcribers whose windows are shifted against
+/// each other (by silence in front) answer in turn, so new words show up every 0.96 / lanes seconds.
+let windowSamples = 15360
+
+/// The newest text of one lane. Results come in bursts, one per letter: only the last one of a burst is sent.
+actor Burst {
+    private var pending: Task<Void, Never>?
+
+    func send(_ id: Int, _ text: String) {
+        pending?.cancel()
+        pending = Task {
+            try? await Task.sleep(for: .milliseconds(15))
+            if !Task.isCancelled { emit(["id": id, "text": text]) }
+        }
+    }
+
+    func stop() { pending?.cancel() }
+}
+
+final class Lane: Sendable {
+    private let input: AsyncStream<AnalyzerInput>.Continuation
+    private let analyzer: SpeechAnalyzer
+    private let burst = Burst()
 
     init(id: Int, locale: Locale) {
-        self.id = id
         let module = makeTranscriber(locale)
-        analyzer = SpeechAnalyzer(
+        let analyzer = SpeechAnalyzer(
             modules: [module], options: .init(priority: .userInitiated, modelRetention: .processLifetime))
         let (stream, continuation) = AsyncStream<AnalyzerInput>.makeStream()
+        self.analyzer = analyzer
         input = continuation
-        let analyzer = self.analyzer
-        reader = Task {
+        let burst = self.burst
+        Task {
             do {
                 try await analyzer.start(inputSequence: stream)
                 var stable = ""
                 for try await r in module.results {
                     let text = String(r.text.characters)
                     if r.isFinal { stable += text }
-                    emit(["id": id, "stable": stable, "tail": r.isFinal ? "" : text, "done": false])
+                    await burst.send(id, r.isFinal ? stable : stable + text)
                 }
-                emit(["id": id, "stable": stable, "tail": "", "done": true])
-            } catch {
-                if !self.dropped { emit(["id": id, "stable": "", "tail": "", "done": true, "failed": "\(error)"]) }
-            }
+            } catch {}  // the other lanes go on, and Whisper has the last word anyway
         }
     }
 
-    func end() {
+    func feed(_ buffer: AVAudioPCMBuffer) { input.yield(AnalyzerInput(buffer: buffer)) }
+
+    func close() {
+        input.finish()
+        Task {
+            await burst.stop()
+            await analyzer.cancelAndFinishNow()
+        }
+    }
+
+    /// Whisper takes over from here; one lane still finishes the last words.
+    func finish() {
         input.finish()
         Task { try? await analyzer.finalizeAndFinishThroughEndOfInput() }
     }
+}
 
-    func drop() {
-        dropped = true
-        input.finish()
-        Task { await analyzer.cancelAndFinishNow() }
+/// One utterance has its own analyzers, so results can never leak into the next one.
+final class Utterance {
+    let lanes: [Lane]
+
+    init(id: Int, locale: Locale, format: AVAudioFormat, count: Int) {
+        lanes = (0..<count).map { _ in Lane(id: id, locale: locale) }
+        for (i, lane) in lanes.enumerated() where i > 0 {
+            lane.feed(pcm(Data(count: windowSamples * i / count * 2), format)!)
+        }
     }
+
+    func feed(_ body: Data, _ format: AVAudioFormat) {
+        for lane in lanes { if let buffer = pcm(body, format) { lane.feed(buffer) } }
+    }
+
+    func end() {
+        lanes[0].finish()
+        for lane in lanes.dropFirst() { lane.close() }
+    }
+
+    func drop() { for lane in lanes { lane.close() } }
+}
+
+func pcm(_ body: Data, _ format: AVAudioFormat) -> AVAudioPCMBuffer? {
+    let frames = AVAudioFrameCount(body.count / 2)
+    guard frames > 0, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else { return nil }
+    buffer.frameLength = frames
+    body.withUnsafeBytes { raw in
+        buffer.int16ChannelData![0].update(from: raw.bindMemory(to: Int16.self).baseAddress!, count: Int(frames))
+    }
+    return buffer
 }
 
 @main struct Main {
     static func main() async {
         let args = CommandLine.arguments
         let wanted = Locale(identifier: args.count > 1 ? args[1] : "ko_KR")
+        let lanes = max(1, min(8, args.count > 2 ? Int(args[2]) ?? 4 : 4))
         let install = args.contains("--install")
         guard let locale = await SpeechTranscriber.supportedLocale(equivalentTo: wanted) else { fail("no on-device model for \(wanted.identifier)") }
         let probe = makeTranscriber(locale)
@@ -110,15 +162,9 @@ final class Utterance: @unchecked Sendable {
             case UInt8(ascii: "A"):
                 if current == nil {
                     id += 1
-                    current = Utterance(id: id, locale: locale)
+                    current = Utterance(id: id, locale: locale, format: format, count: lanes)
                 }
-                let frames = AVAudioFrameCount(body.count / 2)
-                guard frames > 0, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else { continue }
-                buffer.frameLength = frames
-                body.withUnsafeBytes { raw in
-                    buffer.int16ChannelData![0].update(from: raw.bindMemory(to: Int16.self).baseAddress!, count: Int(frames))
-                }
-                current!.input.yield(AnalyzerInput(buffer: buffer))
+                current!.feed(body, format)
             case UInt8(ascii: "E"):
                 current?.end()
                 current = nil

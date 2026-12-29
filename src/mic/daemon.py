@@ -19,7 +19,7 @@ from .core.keywords import Action
 from .core.pauses import Tuner
 from .core.segmenter import CHUNK_BYTES, CHUNK_SAMPLES, SAMPLE_RATE, Segmenter
 from .core.session import Session
-from .core.textfix import apply_replacements, edit
+from .core.textfix import apply_replacements, edit, follow
 from .injector import InjectError, make_injector
 from .live import LiveError, LiveStream, helper_path
 from .micuse import MicUse
@@ -127,6 +127,8 @@ class Daemon:
         self._live_text: dict[int, str] = {}  # the newest live text per open utterance
         self._live_typed = ""  # what is on screen and not yet replaced by Whisper's text
         self._live_wake = threading.Event()
+        self._live_focused = 0.0  # when the input was last asked to take the focus for live text
+        self._live_shown: list[float] = []  # when this utterance's text changed on screen, for the log
         self._spoke_end: float | None = None  # end of the speech behind the text being typed
         self._last_stt_s = 0.0
         self._pending = 0  # utterances queued or being transcribed
@@ -168,7 +170,7 @@ class Daemon:
             return  # an earlier utterance finished while the next one is already being spoken
         self.emit("activity", phase=phase)
 
-    def _before_inject(self, quick: bool = False) -> None:
+    def _before_inject(self, quick: bool = False, wait: float | None = None) -> None:
         """Events mode: refuse when the editor window is not focused, and let the controller
         focus the Claude input before we type."""
         if not self.events:
@@ -177,7 +179,9 @@ class Daemon:
             raise WindowNotFocused("VS Code is not the focused window; nothing was typed")
         self.emit("inject")
         # Enter follows text typed a moment ago, so the input is already focused: wait less.
-        time.sleep(min(self.cfg.output.pre_inject_s, 0.1) if quick else self.cfg.output.pre_inject_s)
+        if wait is None:
+            wait = min(self.cfg.output.pre_inject_s, 0.1) if quick else self.cfg.output.pre_inject_s
+        time.sleep(wait)
 
     def handle_control(self, line: str) -> None:
         cmd, _, arg = line.strip().partition(" ")
@@ -304,7 +308,8 @@ class Daemon:
         if not self.cfg.live.enabled:
             return
         try:
-            self.live = LiveStream(helper_path(STATE_DIR), self.cfg.live.locale, self._on_live, self._live_failed)
+            self.live = LiveStream(helper_path(STATE_DIR), self.cfg.live.locale, self.cfg.live.lanes,
+                                   self._on_live, self._live_failed)
         except (LiveError, OSError, ValueError) as e:
             log(f"✗ live text is off: {e}")
             return
@@ -324,7 +329,6 @@ class Daemon:
         while not self._stop.is_set():
             if not self._live_wake.wait(0.5):
                 continue
-            time.sleep(0.05)  # results come in bursts: type the last one only
             self._live_wake.clear()
             with self._lock:
                 self._show_live()
@@ -348,6 +352,13 @@ class Daemon:
                     self._retract_live()
                 except InjectError as e:
                     log(f"✗ live text left in the input: {e}")
+                if self.injector:
+                    self.injector.release()
+                if self._live_shown:
+                    first = self._live_shown[0] - self._live_open[uid]
+                    log(f"⏱  live: first words {first:.1f}s after you began, {len(self._live_shown)} updates")
+                self._live_shown = []
+                self._live_focused = 0.0
             self._live_open.pop(uid, None)
             for old in [k for k in list(self._live_text) if k <= uid]:
                 self._live_text.pop(old, None)
@@ -359,13 +370,20 @@ class Daemon:
         if not text or self._window_focused is False or self.muted.is_set():
             return
         body = self.dictation.live_text(text, self._live_open[uid], self.cfg.live.wake)
+        if body is None:
+            return
+        if self.events and not self._live_focused:
+            self.emit("inject")  # it is for us: get the input ready while the first words come in
+            self._live_focused = time.time()
         if not body:
             return
-        want = (" " if self.dictation.buffer_nonempty else "") + body
+        space = " " if self.dictation.buffer_nonempty else ""
+        want = space + follow(self._live_typed[len(space):], body)
         if want == self._live_typed:
             return
         try:
             self._replace_live(want)
+            self._live_shown.append(time.time())
         except WindowNotFocused:
             pass
         except InjectError as e:
@@ -376,7 +394,12 @@ class Daemon:
     def _replace_live(self, want: str) -> None:
         backspaces, text = edit(self._live_typed, want)
         if self.injector and (backspaces or text):
-            self._before_inject(quick=bool(self._live_typed))
+            if self._live_focused:
+                # Asked for the focus before the first words; after that a short moment is enough.
+                ready = self._live_focused + self.cfg.output.pre_inject_s - time.time()
+                self._before_inject(wait=max(ready, min(self.cfg.output.pre_inject_s, 0.05)))
+            else:
+                self._before_inject()
             self.injector.replace(backspaces, text)
         self._live_typed = want
 
@@ -548,6 +571,8 @@ class Daemon:
         if self.transcriber.unsure and self.cfg.ui.log_transcripts:
             log("⚠  unsure: " + ", ".join(f"{w} ({p:.0%})" for w, p in self.transcriber.unsure))
         with self._lock:
+            # Whisper has spoken: do not show this utterance's live text again.
+            self._live_text.pop(next(iter(self._live_open), None), None)
             out = self.session.feed(text, start, end, time.time())
             if out.dropped:
                 self._log_ignored("spoken before the force stop")

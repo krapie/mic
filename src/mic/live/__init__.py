@@ -33,12 +33,14 @@ def build(state_dir: Path) -> Path:
     out = helper_path(state_dir)
     out.parent.mkdir(parents=True, exist_ok=True)
     try:
-        r = subprocess.run(["swiftc", "-O", "-parse-as-library", str(SOURCE), "-o", str(out)],
+        new = out.with_suffix(".new")  # the old one may be running
+        r = subprocess.run(["swiftc", "-O", "-parse-as-library", str(SOURCE), "-o", str(new)],
                            capture_output=True, text=True)
     except FileNotFoundError:
         raise LiveError("swiftc not found: run `xcode-select --install` first") from None
     if r.returncode != 0:
         raise LiveError(f"building the live helper failed:\n{r.stderr.strip()}")
+    new.replace(out)
     return out
 
 
@@ -54,7 +56,7 @@ def install_model(helper: Path, locale: str) -> str:
 class LiveStream:
     """Feeds one utterance at a time to the helper. on_text(id, text) runs on the reader thread."""
 
-    def __init__(self, helper: Path, locale: str, on_text: Callable[[int, str], None],
+    def __init__(self, helper: Path, locale: str, lanes: int, on_text: Callable[[int, str], None],
                  on_failure: Callable[[str], None]):
         if not helper.is_file() or helper.stat().st_mtime < SOURCE.stat().st_mtime:
             raise LiveError("the live helper is missing or outdated: run `mic live-setup`")
@@ -63,7 +65,7 @@ class LiveStream:
         self._closing = False
         self._id = 0  # the helper counts the same way: a new id with the first audio after an end
         self._open = False
-        self._proc = subprocess.Popen([str(helper), locale], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        self._proc = subprocess.Popen([str(helper), locale, str(lanes)], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         first = self._proc.stdout.readline()
         reply = json.loads(first) if first.strip() else {}
         if not reply.get("ready"):
@@ -80,9 +82,9 @@ class LiveStream:
                 continue
             if "error" in d:
                 why = d["error"]
-            elif "id" in d and not d.get("failed"):
+            elif "text" in d:
                 # Composed Hangul: one character is one press of backspace.
-                self._on_text(d["id"], unicodedata.normalize("NFC", d["stable"] + d["tail"]).strip())
+                self._on_text(d["id"], unicodedata.normalize("NFC", d["text"]).strip())
         if not self._closing:
             self._on_failure(why)
 

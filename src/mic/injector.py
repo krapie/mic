@@ -49,6 +49,9 @@ class TmuxInjector:
         if text:
             self.type(text)
 
+    def release(self) -> None:
+        pass
+
     def submit(self) -> None:
         self._run("send-keys", "-t", self.target, "Enter")
 
@@ -100,6 +103,9 @@ class PasteInjector:
 
     def __init__(self, cfg: OutputConfig):
         self.cfg = cfg
+        self._saved: str | None = None  # your clipboard, while live text borrows it
+        self._lent = ""  # what we put there last
+        self._pasted_at = 0.0
 
     def _guard(self) -> None:
         if not accessibility_trusted():
@@ -130,13 +136,33 @@ class PasteInjector:
         self._paste(text)
 
     def replace(self, backspaces: int, text: str) -> None:
-        """Take back the last characters we typed, then type text."""
+        """Take back the last characters we typed, then type text. Made for quick updates: the clipboard is
+        only given back by release()."""
         self._guard()
         kb = self._kb()
         for _ in range(backspaces):
             press_combo(kb, "backspace")
-        if text:
-            self._paste(text)
+        if not text:
+            return
+        self._settle()
+        if self._saved is None and self.cfg.restore_clipboard:
+            self._saved = _pbpaste()
+        _pbcopy(text)
+        self._lent = text
+        press_combo(kb, "cmd+v")
+        self._pasted_at = time.monotonic()
+
+    def _settle(self) -> None:
+        """The app reads the clipboard a moment after Cmd+V: do not change it before that."""
+        time.sleep(max(0.0, self._pasted_at + 0.15 - time.monotonic()))
+
+    def release(self) -> None:
+        if self._saved is None:
+            return
+        self._settle()
+        if _pbpaste() == self._lent:  # otherwise you copied something in the meantime
+            _pbcopy(self._saved)
+        self._saved = None
 
     def _paste(self, text: str) -> None:
         from pynput.keyboard import Key

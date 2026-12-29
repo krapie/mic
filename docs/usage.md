@@ -31,7 +31,7 @@ speaking, so a long sentence is fine. Set `conversation_s = 0` if background tal
 
 ## Words while you speak
 
-With live text the words appear about a second behind your voice instead of after the sentence. It needs macOS 26
+With live text the words appear a fraction of a second behind your voice instead of after the sentence. It needs macOS 26
 or later and the Xcode Command Line Tools:
 
 ```bash
