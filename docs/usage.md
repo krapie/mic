@@ -25,8 +25,9 @@ so the config lists a few variants. Punctuation is ignored when matching.
 
 Speech without the wake phrase is ignored. After a send you can keep talking without it for
 `conversation_s` (30 seconds); each sentence you say extends that. After that, or after `active_timeout_s`
-(20 seconds) following the wake phrase, you need it again. Set `conversation_s = 0` if background talk
-gets typed, or `wake_required = false` for fully always-on dictation.
+(20 seconds) following the wake phrase, you need it again. What counts is when you start
+speaking, so a long sentence is fine. Set `conversation_s = 0` if background talk gets typed, or
+`wake_required = false` for fully always-on dictation.
 
 Words Whisper keeps getting wrong can be fixed for good: `[stt.replacements]` in `config.toml`, for
 example `"clod code" = "Claude Code"`. In VS Code mic also adds the file and folder names of the focused

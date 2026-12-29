@@ -85,7 +85,7 @@ class Session:
             return Outcome(dropped=True)
         # The auto-send wait runs from the end of your speech (end), overlapping the transcription.
         pending = d.buffer_nonempty
-        actions = d.feed(text, now=now, spoke_at=end)
+        actions = d.feed(text, now=now, spoke_at=end, started_at=start)
         # A pause counts only when this utterance added to text that was still waiting.
         continued = pending and any(a.kind == "type" for a in actions)
         pause = self._learn(gap, cut_off) if gap is not None and (continued or cut_off) else None

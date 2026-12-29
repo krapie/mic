@@ -62,6 +62,7 @@ class BaseTranscriber:
     def __init__(self, cfg: SttConfig):
         self.cfg = cfg
         self.unsure: list[tuple[str, float]] = []  # doubtful words of the last transcription
+        self.skipped = ""  # why the last transcription came back empty, for the log
         self.vocab: list[str] = []  # words from the focused workspace, added to the prompt
 
     def prompt(self) -> str | None:
@@ -78,15 +79,22 @@ class BaseTranscriber:
 
     def transcribe(self, audio: np.ndarray, force: bool = False) -> str:
         self.unsure = []
+        self.skipped = ""
         if not force and rms(audio) < 1e-4:
+            self.skipped = "silence"
             return ""
         lang = None if self.cfg.language in ("", "auto") else self.cfg.language
         text, segments = self._decode(audio, lang)
+        heard = bool(text.strip())
         if segments:
             segments = [s for s in segments if segment_ok(s, self.cfg)]
             text = " ".join(s.get("text", "") for s in segments)
         text = " ".join(text.split()).strip()
+        if not text:
+            self.skipped = "Whisper was not confident it was speech" if heard else "no words recognised"
+            return ""
         if is_hallucination(text):
+            self.skipped = "a phrase Whisper invents on noise"
             return ""
         self.unsure = unsure_words(segments, self.cfg.mark_unsure_below)
         return text

@@ -120,6 +120,7 @@ class Daemon:
         self._last_stt_s = 0.0
         self._pending = 0  # utterances queued or being transcribed
         self._speaking = False
+        self._unfocused_logged = False  # say it once per focus loss, not for every sentence in the room
         self._workspace = ""
         self._lock = threading.Lock()  # guards dictation state, counters and the injector
         self._stop = threading.Event()
@@ -369,14 +370,24 @@ class Daemon:
                 f"({pause.samples} pauses{', converged' if pause.converged else ''})")
             self.emit("tuned", auto_send_s=pause.wait, samples=pause.samples, converged=pause.converged)
 
+    def _log_ignored(self, why: str) -> None:
+        if not self.dictation.soft_muted:
+            log(f"🚫 ignored: {why}")
+
     def _process(self, pcm: bytes, start: float | None = None, end: float | None = None) -> bool:
         """True if the utterance led to an action, i.e. it was meant for us."""
         if self.events and self._window_focused is False:
             self.session.forget_gap()
             self.emit("ignored", reason="unfocused")  # so the status bar can say why nothing happened
+            if not self._unfocused_logged:
+                self._unfocused_logged = True
+                log("🚫 ignored: VS Code is not the focused window (logged once until it is)")
             return False  # editor not focused: nothing could be typed anyway, so do not even transcribe
+        self._unfocused_logged = False
         audio = pcm16_to_float32(pcm)
-        if rms(audio) < self.cfg.audio.min_rms:
+        level = rms(audio)
+        if level < self.cfg.audio.min_rms:
+            self._log_ignored(f"too quiet ({level:.4f}, audio.min_rms is {self.cfg.audio.min_rms})")
             return False
         t0 = time.time()
         try:
@@ -389,6 +400,7 @@ class Daemon:
         self.session.stt_time(dt)
         text = apply_replacements(text, self.cfg.stt.replacements)
         if not text:
+            self._log_ignored(getattr(self.transcriber, "skipped", "") or "no words recognised")
             return False
         if self.dictation.soft_muted:  # keep what was said out of the log and the events
             with self._lock:
@@ -403,7 +415,10 @@ class Daemon:
         with self._lock:
             out = self.session.feed(text, start, end, time.time())
             if out.dropped:
+                self._log_ignored("spoken before the force stop")
                 return False  # force stopped while this was being transcribed
+            if not out.actions and not self.dictation.active:
+                self._log_ignored("no wake phrase, and the time to keep talking without it was over")
             if end is not None and any(a.kind == "type" for a in out.actions):
                 self._spoke_end = end
             if out.pause:

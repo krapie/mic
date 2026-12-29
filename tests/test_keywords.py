@@ -95,6 +95,17 @@ def test_active_timeout_returns_to_idle():
     assert d.feed("너무 늦은 말", now=100.0) == []
 
 
+def test_timeout_counts_from_when_the_speech_began():
+    d = Dictation(KeywordConfig(active_timeout_s=20))
+    d.commands_enabled = True
+    d.feed("Hey Claude, 새 세션", now=4.0)
+    # 17 s of speech that began 2 s later and was transcribed 21 s after the command
+    assert [a.kind for a in d.feed("긴 문장", now=25.1, spoke_at=23.0, started_at=6.0)] == ["type"]
+    # began after the time was over
+    d.after_submit(26.0)
+    assert d.feed("너무 늦은 말", now=60.0, spoke_at=59.0, started_at=57.0) == []
+
+
 def test_always_on_mode_types_everything():
     d = Dictation(KeywordConfig(wake_required=False))
     out = run(d, "버그 고쳐줘", "send")

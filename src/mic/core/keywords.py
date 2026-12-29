@@ -195,17 +195,17 @@ class Dictation:
         return not any(self._equals(toks, p) for p in groups)
 
     # -- main entry ------------------------------------------------------
-    def feed(self, text: str, now: float = 0.0, spoke_at: float | None = None) -> list[Action]:
-        """now: when the text is ready. spoke_at: when the speech ended (earlier than now by the transcription time)."""
+    def feed(
+        self, text: str, now: float = 0.0, spoke_at: float | None = None, started_at: float | None = None
+    ) -> list[Action]:
+        """now: when the text is ready. spoke_at: when the speech ended (earlier than now by the
+        transcription time). started_at: when it began, so a long sentence does not run out the timeout."""
         pairs = self._pairs(text)
         if not pairs:
             return []
 
-        if (
-            self.cfg.wake_required
-            and self.active
-            and now - self._last_activity > self._timeout
-        ):
+        began = now if started_at is None else started_at
+        if self.cfg.wake_required and self.active and began - self._last_activity > self._timeout:
             self.active = False
 
         if self.soft_muted:

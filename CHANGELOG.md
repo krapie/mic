@@ -4,6 +4,9 @@ Notable changes to the daemon and the VS Code extension. Versions follow the ext
 
 ## Unreleased
 
+- Fixed: a long sentence without the wake phrase was thrown away when speaking and transcribing it took longer than
+  `active_timeout_s` or `conversation_s`. The time now runs until you start speaking.
+- The log says why speech was ignored (`🚫 ignored: ...`): too quiet, nothing recognised, no wake phrase, not focused.
 - `mic serve`: the dictation brain over HTTP for web apps, with `@krapie/mic-client` (browser capture, sentence
   detection, HTTP client, React hook). A Task-style web app gets the same keywords, undo, approve and auto-send.
   See `docs/serve.md` and `docs/protocol.md`.

@@ -314,7 +314,7 @@ def test_replacements_apply_to_transcripts(monkeypatch):
     monkeypatch.setattr(daemon, "rms", lambda a: 1.0)
     monkeypatch.setattr(daemon, "pcm16_to_float32", lambda b: np.ones(1600, dtype=np.float32))
     seen = []
-    monkeypatch.setattr(d.dictation, "feed", lambda text, now, spoke_at=None: seen.append(text) or [])
+    monkeypatch.setattr(d.dictation, "feed", lambda text, now, spoke_at=None, started_at=None: seen.append(text) or [])
     d._process(b"x", 1.0, 2.0)
     assert seen == ["open Claude Code"]
 
@@ -340,3 +340,43 @@ def test_input_watch_notices_a_dead_or_silent_microphone():
     assert w.idle(11.5) == (False, "no_audio")  # no chunks at all: the device went away
     w.reset(20)  # unmuted: the stream restarts with a fresh grace period
     assert w.feed(b"\x01\x00", 20.1) == (True, "")
+
+
+class _Hears:
+    def __init__(self, text, skipped=""):
+        self.text, self.skipped, self.unsure = text, skipped, []
+
+    def transcribe(self, audio):
+        return self.text
+
+
+LOUD = b"\x00\x20" * 16000
+
+
+def test_long_continuation_is_typed(capsys):
+    d = make(None)
+    now = time.time()
+    d.transcriber = _Hears("Hey Claude, first part")
+    d._process(LOUD, now - 40, now - 38)
+    d.dictation._last_activity = now - 25  # that was typed 25 s ago; the next sentence took 24 s
+    d.transcriber = _Hears("second part")
+    assert d._process(LOUD, now - 24, now - 1)
+    typed = [e["text"] for e in events(capsys.readouterr().out) if e["event"] == "typed"]
+    assert typed == ["first part", " second part"]
+
+
+def test_ignored_speech_says_why(capsys):
+    d = make(None)
+    now = time.time()
+    d._process(b"\x01\x00" * 16000, now - 2, now - 1)
+    d.transcriber = _Hears("", "a phrase Whisper invents on noise")
+    d._process(LOUD, now - 2, now - 1)
+    d.transcriber = _Hears("room talk")
+    d._process(LOUD, now - 2, now - 1)
+    d.handle_control("window 0")
+    d._process(LOUD, now - 2, now - 1)
+    d._process(LOUD, now - 2, now - 1)
+    lines = [x for x in capsys.readouterr().out.splitlines() if "ignored:" in x]
+    assert len(lines) == 4
+    for line, why in zip(lines, ["too quiet", "invents on noise", "no wake phrase", "not the focused window"], strict=True):
+        assert why in line
