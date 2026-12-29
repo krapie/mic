@@ -24,6 +24,8 @@ class AudioConfig:
     preroll_ms: int = 300  # audio kept from before speech was detected
     max_utterance_s: float = 30.0
     min_rms: float = 0.004  # utterances quieter than this are never transcribed
+    # Turn our microphone off while Claude itself listens (a voice call, its dictation button), and on again after.
+    pause_for_claude: bool = True
 
 
 @dataclass
@@ -154,6 +156,18 @@ class OutputConfig:
 
 
 @dataclass
+class LiveConfig:
+    # Show the words while you speak (macOS 26 or later, run `mic live-setup` once). When the sentence is
+    # over, Whisper's text replaces them.
+    enabled: bool = False
+    # The language you speak most. The macOS engine handles one: English words inside Korean come out in
+    # Hangul until Whisper corrects them.
+    locale: str = "ko_KR"
+    # How that engine spells the wake phrase, in addition to keywords.wake.
+    wake: list[str] = field(default_factory=lambda: ["헤이 클로드", "헤이 클라우드", "케이 클로드", "hey 클로드"])
+
+
+@dataclass
 class UiConfig:
     # pynput hotkey syntax, e.g. "<ctrl>+<alt>+m". Empty disables the global hotkey.
     mute_hotkey: str = ""
@@ -166,6 +180,7 @@ class Config:
     stt: SttConfig = field(default_factory=SttConfig)
     keywords: KeywordConfig = field(default_factory=KeywordConfig)
     output: OutputConfig = field(default_factory=OutputConfig)
+    live: LiveConfig = field(default_factory=LiveConfig)
     ui: UiConfig = field(default_factory=UiConfig)
 
 

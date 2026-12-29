@@ -10,6 +10,7 @@ min_speech_ms = 300    # shorter blips are ignored
 preroll_ms = 300
 max_utterance_s = 30
 min_rms = 0.004        # quieter audio is never transcribed (see `mic calibrate`)
+pause_for_claude = true   # microphone off during a Claude voice call or its own dictation, on again after (macOS)
 
 [stt]
 # "auto": MLX on an Apple Silicon Mac, faster-whisper everywhere else.
@@ -87,6 +88,13 @@ approve_key = "1"
 approve_always_key = "2"
 deny_key = "esc"
 approval_needs_hook = true   # only press them while the hook says a prompt is open
+
+[live]
+# Show the words while you speak (macOS 26 or later, run `mic live-setup` once). Whisper's text replaces them
+# when the sentence is over.
+enabled = false
+locale = "ko_KR"       # the language you speak most; English inside Korean is in Hangul until Whisper corrects it
+wake = ["헤이 클로드", "헤이 클라우드", "케이 클로드", "hey 클로드"]   # how the macOS engine spells the wake phrase
 
 [ui]
 mute_hotkey = ""       # e.g. "<ctrl>+<alt>+m" (needs Input Monitoring permission)

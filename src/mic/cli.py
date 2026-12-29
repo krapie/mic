@@ -236,6 +236,24 @@ def cmd_serve(args, cfg) -> int:
     return run_server(cfg, args.host, args.port, token, state, args.log_transcripts)
 
 
+def cmd_live_setup(args, cfg) -> int:
+    """Build the live text helper and install the macOS speech model for `live.locale`."""
+    from .daemon import STATE_DIR
+    from .live import LiveError, build, install_model
+
+    try:
+        print("building the helper ...")
+        helper = build(STATE_DIR)
+        print(f"installing the macOS speech model for {cfg.live.locale} (downloaded once) ...")
+        print(f"ready: {install_model(helper, cfg.live.locale)}")
+    except LiveError as e:
+        print(f"✗ {e}", file=sys.stderr)
+        return 1
+    if not cfg.live.enabled:
+        print("Turn it on in config.toml:\n  [live]\n  enabled = true")
+    return 0
+
+
 def cmd_hooks(args, cfg) -> int:
     """Add or remove the Claude Code hooks that let mic know about permission prompts."""
     from . import hooks
@@ -294,6 +312,8 @@ def main(argv: list[str] | None = None) -> int:
     sv2.add_argument("--token-file", help="file with the bearer token (or set MIC_SERVE_TOKEN)")
     sv2.add_argument("--log-transcripts", action="store_true", help="show what was heard in the log (off by default)")
     sv2.set_defaults(fn=cmd_serve)
+    sub.add_parser("live-setup", help="prepare live text while you speak (macOS 26 or later)").set_defaults(
+        fn=cmd_live_setup)
     h = sub.add_parser("hooks", help="install the Claude Code hooks behind voice approve and deny")
     h.add_argument("action", choices=["install", "remove", "print"])
     h.add_argument("--path", help="settings file (default ~/.claude/settings.json)")

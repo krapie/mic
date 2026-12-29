@@ -43,6 +43,12 @@ class TmuxInjector:
     def type(self, text: str) -> None:
         self._run("send-keys", "-t", self.target, "-l", "--", text)
 
+    def replace(self, backspaces: int, text: str) -> None:
+        if backspaces:
+            self._run("send-keys", "-t", self.target, "-N", str(backspaces), "BSpace")
+        if text:
+            self.type(text)
+
     def submit(self) -> None:
         self._run("send-keys", "-t", self.target, "Enter")
 
@@ -120,9 +126,21 @@ class PasteInjector:
         return Controller()
 
     def type(self, text: str) -> None:
+        self._guard()
+        self._paste(text)
+
+    def replace(self, backspaces: int, text: str) -> None:
+        """Take back the last characters we typed, then type text."""
+        self._guard()
+        kb = self._kb()
+        for _ in range(backspaces):
+            press_combo(kb, "backspace")
+        if text:
+            self._paste(text)
+
+    def _paste(self, text: str) -> None:
         from pynput.keyboard import Key
 
-        self._guard()
         saved = _pbpaste() if self.cfg.restore_clipboard else None
         _pbcopy(text)
         kb = self._kb()

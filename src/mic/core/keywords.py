@@ -19,6 +19,10 @@ def norm_token(tok: str) -> str:
     return _PUNCT.sub("", tok.lower())
 
 
+def _squash(text: str) -> str:
+    return "".join(norm_token(text).split())
+
+
 def _phrase_tokens(phrase: str) -> list[str]:
     return [t for t in (norm_token(w) for w in phrase.split()) if t]
 
@@ -193,6 +197,54 @@ class Dictation:
         groups = [self._send, self._send_alone, self._cancel, self._mute, self._unmute, self._stop, self._undo]
         groups += [p for _, p in self._approvals]
         return not any(self._equals(toks, p) for p in groups)
+
+    # -- live text ---------------------------------------------------------
+    def live_text(self, text: str, started_at: float, wake: list[str]) -> str | None:
+        """What to show of an unfinished utterance, without changing any state. None: it is not addressed
+        to us. "": nothing yet, because it may still turn out to be the wake phrase or a control phrase.
+        wake: extra spellings, as the live engine writes the wake phrase differently from Whisper."""
+        if self.soft_muted:
+            return None
+        said = _squash(text)
+        wakes = sorted({_squash(p) for p in [*self.cfg.wake, *wake]} - {""}, key=len, reverse=True)
+        body = text.strip()
+        matched = next((w for w in wakes if said.startswith(w)), None)
+        if matched:
+            left = len(matched)
+            for i, ch in enumerate(text):
+                left -= len(_squash(ch))
+                if left <= 0:
+                    body = text[i + 1 :]
+                    break
+            body = body.lstrip(" ,.!?:;")
+            first, _, rest = body.partition(" ")
+            if norm_token(first) in _WAKE_SUFFIXES - {"이"}:  # "이" is usually the word "this"
+                body = rest
+        elif self.cfg.wake_required and (
+            not self.active or started_at - self._last_activity > self._timeout
+        ):
+            return None
+        elif any(w.startswith(said) for w in wakes):
+            return ""
+        return "" if self._maybe_control(body) else body
+
+    def _maybe_control(self, body: str) -> bool:
+        said = _squash(body)
+        if len(said) < 2:
+            return True
+        groups = [self._send, self._send_alone, self._cancel, self._mute, self._stop, self._undo]
+        if self.commands_enabled:
+            groups += [p for _, p in self._approvals] + [p for _, p in self._commands]
+            n = session_number([n for _, n in self._pairs(body)])
+            if (n and len(n[2]) <= 6) or said in ("세션", "session"):
+                return True
+        for phrase in (p for g in groups for p in g):
+            want = "".join(phrase)
+            # Whole-utterance phrases, with room for an ending such as "열어줘".
+            if want.startswith(said) or (said.startswith(want) and len(said) <= len(want) + 6):
+                return True
+        starts = ["".join(p) for p in self._redirect] + ["slash", "슬래시"]
+        return any(w.startswith(said) or said.startswith(w) for w in starts)
 
     # -- main entry ------------------------------------------------------
     def feed(

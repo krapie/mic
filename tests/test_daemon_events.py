@@ -380,3 +380,35 @@ def test_ignored_speech_says_why(capsys):
     assert len(lines) == 4
     for line, why in zip(lines, ["too quiet", "invents on noise", "no wake phrase", "not the focused window"], strict=True):
         assert why in line
+
+
+def test_steps_aside_while_claude_listens(capsys):
+    d = make(None)
+    d.claude_listens(True)
+    assert d.muted.is_set()
+    states = [e for e in events(capsys.readouterr().out) if e["event"] == "state"]
+    assert states[-1] == {"event": "state", "muted": True, "by": "claude"}
+    d.claude_listens(False)
+    assert not d.muted.is_set()
+
+
+def test_your_own_mute_is_kept_after_a_call():
+    d = make(None)
+    d.toggle_mute()
+    d.claude_listens(True)
+    d.claude_listens(False)
+    assert d.muted.is_set()
+    d.toggle_mute()
+    d.claude_listens(True)
+    d.toggle_mute()  # you turn it on during the call: it stays on
+    d.claude_listens(True)
+    assert not d.muted.is_set()
+
+
+def test_which_programs_are_claude():
+    from mic.micuse import is_claude
+
+    assert is_claude("/Applications/Visual Studio Code.app/x/Code Helper (Plugin)")
+    assert is_claude("/Users/me/.local/bin/claude")
+    assert not is_claude("/Applications/Discord.app/Contents/MacOS/Discord Helper")
+    assert not is_claude("/System/Library/PrivateFrameworks/CoreSpeech.framework/corespeechd")

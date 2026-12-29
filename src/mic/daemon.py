@@ -19,8 +19,10 @@ from .core.keywords import Action
 from .core.pauses import Tuner
 from .core.segmenter import CHUNK_BYTES, CHUNK_SAMPLES, SAMPLE_RATE, Segmenter
 from .core.session import Session
-from .core.textfix import apply_replacements
+from .core.textfix import apply_replacements, edit
 from .injector import InjectError, make_injector
+from .live import LiveError, LiveStream, helper_path
+from .micuse import MicUse
 from .stt import make_transcriber, pcm16_to_float32, rms
 from .vocab import workspace_terms
 
@@ -112,10 +114,19 @@ class Daemon:
         self.transcriber = make_transcriber(cfg.stt)
         self.injector = None if dry_run else make_injector(cfg.output)
         self.muted = threading.Event()
+        self._claude_listens = False  # a Claude voice call or dictation has the microphone
+        self._paused_for_claude = False  # and we muted ourselves because of it
         self._unmuted = threading.Event()
         self._unmuted.set()
         # (audio, speech start, speech end)
-        self._utterances: queue.Queue[tuple[bytes, float, float] | None] = queue.Queue()
+        self._utterances: queue.Queue[tuple[bytes, float, float, int | None] | None] = queue.Queue()
+        # Live text (guarded by _lock). Only the oldest unfinished utterance is on screen, so its text is
+        # always at the end of the input and can be corrected with backspace.
+        self.live: LiveStream | None = None
+        self._live_open: dict[int, float] = {}  # utterance id -> speech start, oldest first
+        self._live_text: dict[int, str] = {}  # the newest live text per open utterance
+        self._live_typed = ""  # what is on screen and not yet replaced by Whisper's text
+        self._live_wake = threading.Event()
         self._spoke_end: float | None = None  # end of the speech behind the text being typed
         self._last_stt_s = 0.0
         self._pending = 0  # utterances queued or being transcribed
@@ -234,7 +245,31 @@ class Daemon:
             self.handle_control(line)
         self._stop.set()  # stdin closed: the controller is gone, do not linger with an open mic
 
+    def claude_listens(self, listens: bool) -> None:
+        """Both of us would hear the same words. Step aside, and come back only if we stepped aside."""
+        if listens == self._claude_listens:
+            return
+        self._claude_listens = listens
+        if listens and not self.muted.is_set() and not self.dictation.soft_muted:
+            log("⏸  Claude is using the microphone (voice call or dictation)")
+            self.toggle_mute()
+            self._paused_for_claude = True
+            self.emit("state", muted=True, by="claude")
+        elif not listens and self._paused_for_claude and self.muted.is_set():
+            log("▶  Claude is done with the microphone")
+            self.toggle_mute()
+
+    def _watch_claude(self) -> None:
+        try:
+            use = MicUse()
+        except (OSError, AttributeError) as e:
+            log(f"✗ cannot tell when Claude uses the microphone: {e}")
+            return
+        while not self._stop.wait(1.0):
+            self.claude_listens(use.claude_listens())
+
     def toggle_mute(self, *_args) -> None:
+        self._paused_for_claude = False  # whoever else toggles decides from here on
         if self.dictation.soft_muted:  # soft mute: toggling means "listen again"
             self.dictation.soft_muted = False
             log("🎙  unmuted (soft mute off)")
@@ -255,15 +290,110 @@ class Daemon:
         """Esc in the editor: nothing gets sent any more and the microphone goes off."""
         with self._lock:
             self.session.force_stop(time.time())
+            # Leave what is on screen: you may already be typing, so no more backspaces.
+            self._live_typed = ""
+            self._live_open.clear()
+            self._live_text.clear()
         log("⏹  force stop")
         if not self.muted.is_set():
             self.toggle_mute()
         self.emit("cleared")
 
+    # -- live text ---------------------------------------------------------
+    def _start_live(self) -> None:
+        if not self.cfg.live.enabled:
+            return
+        try:
+            self.live = LiveStream(helper_path(STATE_DIR), self.cfg.live.locale, self._on_live, self._live_failed)
+        except (LiveError, OSError, ValueError) as e:
+            log(f"✗ live text is off: {e}")
+            return
+        threading.Thread(target=self._live_loop, daemon=True).start()
+        log(f"live text: on ({self.cfg.live.locale})")
+
+    def _live_failed(self, why: str) -> None:
+        self.live = None  # dictation goes on without it
+        log(f"✗ live text is off: {why}")
+
+    def _on_live(self, uid: int, text: str) -> None:
+        # No _lock here: typing holds it, and the newest text should be waiting when that is over.
+        self._live_text[uid] = text
+        self._live_wake.set()
+
+    def _live_loop(self) -> None:
+        while not self._stop.is_set():
+            if not self._live_wake.wait(0.5):
+                continue
+            time.sleep(0.05)  # results come in bursts: type the last one only
+            self._live_wake.clear()
+            with self._lock:
+                self._show_live()
+
+    def _live_begin(self, audio: bytes, start: float) -> int | None:
+        live = self.live
+        if live is None or self._window_focused is False or self.dictation.soft_muted:
+            return None
+        uid = live.begin(audio)
+        with self._lock:
+            self._live_open[uid] = start
+        return uid
+
+    def _live_done(self, uid: int | None) -> None:
+        """The utterance is over and handled: whatever live text is left was not meant to stay."""
+        if uid is None:
+            return
+        with self._lock:
+            if next(iter(self._live_open), None) == uid:
+                try:
+                    self._retract_live()
+                except InjectError as e:
+                    log(f"✗ live text left in the input: {e}")
+            self._live_open.pop(uid, None)
+            for old in [k for k in list(self._live_text) if k <= uid]:
+                self._live_text.pop(old, None)
+        self._live_wake.set()  # the next utterance may be waiting for its turn
+
+    def _show_live(self) -> None:
+        uid = next(iter(self._live_open), None)
+        text = self._live_text.get(uid) if uid is not None else None
+        if not text or self._window_focused is False or self.muted.is_set():
+            return
+        body = self.dictation.live_text(text, self._live_open[uid], self.cfg.live.wake)
+        if not body:
+            return
+        want = (" " if self.dictation.buffer_nonempty else "") + body
+        if want == self._live_typed:
+            return
+        try:
+            self._replace_live(want)
+        except WindowNotFocused:
+            pass
+        except InjectError as e:
+            self._live_open.pop(uid)  # do not try again for this sentence
+            self._live_typed = ""
+            log(f"✗ {e}")
+
+    def _replace_live(self, want: str) -> None:
+        backspaces, text = edit(self._live_typed, want)
+        if self.injector and (backspaces or text):
+            self._before_inject(quick=bool(self._live_typed))
+            self.injector.replace(backspaces, text)
+        self._live_typed = want
+
+    def _retract_live(self) -> None:
+        if not self._live_typed:
+            return
+        try:
+            self._replace_live("")
+        finally:
+            self._live_typed = ""  # if it failed, the text stays; never press backspace for it later
+
     # -- actions ---------------------------------------------------------
     def _apply(self, actions) -> None:
         for a in actions:
             try:
+                if a.kind in ("submit", "clear", "undo", "interrupt", "command", "approval"):
+                    self._retract_live()
                 if a.kind == "wake":
                     self.emit("wake")
                 elif a.kind == "mute":
@@ -293,7 +423,10 @@ class Daemon:
                     self.emit("state", muted=False)
                 elif a.kind == "type":
                     log(f"⌨  type: {a.text!r}" if self.cfg.ui.log_transcripts else "⌨  type")
-                    if self.injector:
+                    if self._live_typed:
+                        self._replace_live(a.text)
+                        self._live_typed = ""  # final now
+                    elif self.injector:
                         self._before_inject()
                         self.injector.type(a.text)
                     if self._spoke_end is not None:
@@ -339,6 +472,7 @@ class Daemon:
                     self.emit("cleared")
             except InjectError as e:
                 self.dictation.buffer_nonempty = False  # nothing was delivered
+                self._live_typed = ""
                 log(f"✗ {e}")
                 if not isinstance(e, WindowNotFocused):
                     self.emit("error", message=str(e))
@@ -351,8 +485,9 @@ class Daemon:
                 return
             heard = False
             try:
-                heard = self._process(*item)
+                heard = self._process(*item[:3])
             finally:
+                self._live_done(item[3])
                 with self._lock:
                     self._pending -= 1
                 self._activity("heard" if heard else "idle")
@@ -463,6 +598,10 @@ class Daemon:
         a = self.cfg.audio
         seg = Segmenter(a.vad_threshold, a.vad_release, a.end_silence_ms, a.min_speech_ms, a.preroll_ms, a.max_utterance_s)
         threading.Thread(target=self._worker, daemon=True).start()
+        self._start_live()
+        if a.pause_for_claude:
+            threading.Thread(target=self._watch_claude, daemon=True).start()
+        live_id: int | None = None  # the utterance being spoken, when it is shown live
 
         raw: queue.Queue[bytes] = queue.Queue()
 
@@ -509,6 +648,10 @@ class Daemon:
                 if self.muted.is_set():
                     stream.stop()
                     seg.flush()
+                    if self.live:
+                        self.live.drop()
+                    self._live_done(live_id)
+                    live_id = None
                     self._speaking = False
                     vad.reset()
                     while self.muted.is_set() and not self._stop.is_set():
@@ -531,14 +674,25 @@ class Daemon:
                 if seg.in_speech and not was_speaking:
                     speech_start = time.time()
                     self._activity("hearing")
-                elif was_speaking and not seg.in_speech and not utt:
+                    live_id = self._live_begin(seg.audio, speech_start)
+                elif was_speaking and live_id is not None and self.live:
+                    self.live.feed(chunk)
+                if was_speaking and not seg.in_speech and not utt:
                     self._activity("idle")  # too short to be speech
+                    if self.live:
+                        self.live.drop()
+                    self._live_done(live_id)
+                    live_id = None
                 if utt:
+                    spoke_end = time.time() - a.end_silence_ms / 1000  # before waiting for the lock
+                    if self.live:
+                        self.live.end()
                     with self._lock:
                         self._pending += 1
                     # The segmenter reports an utterance only after end_silence of quiet.
                     self._activity("transcribing")
-                    self._utterances.put((utt, speech_start, time.time() - a.end_silence_ms / 1000))
+                    self._utterances.put((utt, speech_start, spoke_end, live_id))
+                    live_id = None
                 if raw.empty():
                     self._auto_send_tick(seg.in_speech)
         except KeyboardInterrupt:
@@ -546,6 +700,8 @@ class Daemon:
         finally:
             stream.stop()
             stream.close()
+            if self.live:
+                self.live.close()
             self._utterances.put(None)
             # Only remove our own entry: another daemon may have written its pid since.
             if PID_FILE.is_file() and PID_FILE.read_text().strip() == str(os.getpid()):

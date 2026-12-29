@@ -29,6 +29,27 @@ Speech without the wake phrase is ignored. After a send you can keep talking wit
 speaking, so a long sentence is fine. Set `conversation_s = 0` if background talk gets typed, or
 `wake_required = false` for fully always-on dictation.
 
+## Words while you speak
+
+With live text the words appear about a second behind your voice instead of after the sentence. It needs macOS 26
+or later and the Xcode Command Line Tools:
+
+```bash
+uv run mic live-setup      # builds a small helper and lets macOS download its speech model
+```
+
+Then set `enabled = true` under `[live]` in `config.toml` and restart mic. The audio stays on your Mac. The macOS
+engine writes English words inside Korean in Hangul ("푸쉬"); when the sentence is over, Whisper's text ("push")
+replaces it. If you leave the VS Code window in the middle of a sentence, the unfinished words stay in the input. Control phrases such as "next session" are not shown. mic corrects
+its own text with backspace, so do not type in the input while you speak.
+
+## Voice calls
+
+Claude Code has its own voice call and dictation button. While one of them uses the microphone, mic turns its own
+off and shows `mic paused`; it comes back when they are done. If you had muted mic yourself, it stays muted.
+
+## Fixing words
+
 Words Whisper keeps getting wrong can be fixed for good: `[stt.replacements]` in `config.toml`, for
 example `"clod code" = "Claude Code"`. In VS Code mic also adds the file and folder names of the focused
 project to Whisper's prompt (names only, never contents), so your project's words are heard right.

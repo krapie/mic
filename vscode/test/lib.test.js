@@ -186,3 +186,10 @@ test('only a microphone problem is red; muted, hearing and waiting stay yellow',
     assert.ok(st.warn && !st.error, st.text);
   }
 });
+
+test('a pause for a Claude voice call is not shown as your own mute', () => {
+  const s = { muted: true, claudeListens: true };
+  assert.match(statusFor({ running: true, ready: true, ...s }).text, /mic paused/);
+  assert.match(statusFor({ other: true, ...s }).text, /mic paused/);
+  assert.match(statusFor({ running: true, ready: true, muted: true, claudeListens: false }).text, /mic muted/);
+});

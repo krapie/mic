@@ -15,7 +15,7 @@ uv run mic serve --help                         # the HTTP service for web apps 
 `mic run --events` is how the VS Code extension drives the daemon. It prints one JSON object per line
 prefixed with `@@mic ` (`ready`, `state`, `wake`, `heard`, `inject`, `typed`, `submitted`, `cleared`,
 `command`, `tuned`, `activity`, `interrupting`, `error`, `already_running`, `input` (`ok`, `reason`:
-`silent` or `no_audio`), `ignored` (`reason: "unfocused"`); `ready` carries the input `device` name) and reads commands from stdin (`toggle`, `mute`,
+`silent` or `no_audio`), `ignored` (`reason: "unfocused"`); `state` has `by: "claude"` while mic is paused for a Claude voice call; `ready` carries the input `device` name) and reads commands from stdin (`toggle`, `mute`,
 `unmute`, `cancel`, `send`, `forcestop`, `window 0|1`, `quit`). When stdin closes the daemon exits, so the
 microphone is never left open after VS Code dies.
 

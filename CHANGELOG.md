@@ -4,6 +4,10 @@ Notable changes to the daemon and the VS Code extension. Versions follow the ext
 
 ## Unreleased
 
+- mic turns its microphone off while Claude Code itself listens (a voice call or its dictation button) and on again
+  afterwards, so your words are not typed into the chat as well (`audio.pause_for_claude`, on by default).
+- Live text (`[live] enabled = true`, off by default, macOS 26 or later): your words appear while you speak, from the
+  on-device macOS speech engine, and Whisper's text replaces them when the sentence is over. Run `mic live-setup` once.
 - Fixed: a long sentence without the wake phrase was thrown away when speaking and transcribing it took longer than
   `active_timeout_s` or `conversation_s`. The time now runs until you start speaking.
 - The log says why speech was ignored (`🚫 ignored: ...`): too quiet, nothing recognised, no wake phrase, not focused.

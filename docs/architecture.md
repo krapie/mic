@@ -18,7 +18,9 @@ The desktop path is `microphone -> Silero VAD -> segmenter -> Whisper -> Session
 | `src/mic/daemon.py` | The desktop loop: audio in, transcription worker, applying actions, events |
 | `src/mic/serve.py` | `mic serve`: the same Session over HTTP for a web app ([protocol](protocol.md), [serve](serve.md)) |
 | `src/mic/stt/` | Whisper backends (`mlx`, `faster-whisper`), hallucination filter, unsure words |
+| `src/mic/live/` | Optional live text: a Swift helper around the macOS speech engine, and its Python side |
 | `src/mic/injector.py` | Typing into an app (paste) or a tmux pane |
+| `src/mic/micuse.py` | Whether Claude itself uses the microphone (voice call, dictation) |
 | `src/mic/vocab.py`, `hooks.py` | Project words for the prompt; Claude Code hooks for voice approve |
 | `packages/client/` | `@krapie/mic-client`: browser capture, sentence detection, HTTP client, React hook |
 | `src/mic/config.py` | Settings and defaults |

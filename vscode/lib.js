@@ -60,6 +60,12 @@ function notice(s) {
   return null;
 }
 
+const PAUSED = {
+  text: '$(mute) mic paused',
+  tooltip: 'Claude is using the microphone (voice call or dictation). mic comes back when it is done. Click to turn it on now.',
+  warn: false,
+};
+
 /**
  * Status bar text for a state: { running, ready, muted, soft, pendingLeft (seconds or null), other (the
  * daemon runs in another window), input ({ ok, reason }), ignoredRecent }.
@@ -70,6 +76,7 @@ function statusFor(s) {
     if (a) return a;
     const n = notice(s);
     if (n) return n;
+    if (s.muted && s.claudeListens) return PAUSED;
     if (s.muted) {
       return {
         text: '$(mute) mic muted (shared)',
@@ -86,6 +93,7 @@ function statusFor(s) {
   // A shared window is "running" through the owner's daemon: show its phases, not "mic off".
   if (!s.running && !s.other) return { text: '$(circle-slash) mic off', tooltip: 'mic daemon is not running. Click to start.', warn: false };
   if (!s.ready && !s.other) return { text: '$(sync~spin) mic starting', tooltip: 'Loading the speech model...', warn: false };
+  if (s.muted && s.claudeListens) return PAUSED;
   if (s.muted) {
     return {
       text: '$(mute) mic muted',

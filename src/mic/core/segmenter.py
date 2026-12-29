@@ -40,6 +40,11 @@ class Segmenter:
     def in_speech(self) -> bool:
         return self._in_speech
 
+    @property
+    def audio(self) -> bytes:
+        """The utterance so far, including the moment before speech was detected."""
+        return b"".join(self._buf)
+
     def feed(self, chunk: bytes, prob: float) -> bytes | None:
         if not self._in_speech:
             if prob >= self.threshold:

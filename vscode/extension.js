@@ -27,7 +27,7 @@ const ALREADY_RUNNING = 75; // daemon exit code: another daemon holds the lock
 const state = { running: false, ready: false, muted: false, soft: false, other: false, pendingUntil: null };
 // Shown in the tooltip and shared with the other windows: which microphone, whether audio arrives, when
 // speech was last heard or ignored (spoken while VS Code was not focused), the auto-send wait.
-const SHARED_FIELDS = ['muted', 'soft', 'device', 'input', 'heardAt', 'ignoredAt', 'autoSend', 'startedAt', 'owner'];
+const SHARED_FIELDS = ['muted', 'soft', 'claudeListens', 'device', 'input', 'heardAt', 'ignoredAt', 'autoSend', 'startedAt', 'owner'];
 const IGNORED_SHOWN_MS = 8000;
 let ignoredTimer = null;
 let phaseAt = 0;
@@ -308,6 +308,7 @@ function handleEvent(ev) {
     case 'state':
       state.muted = !!ev.muted;
       state.soft = !!ev.soft;
+      state.claudeListens = ev.by === 'claude';
       if (state.muted) setPending(0);
       share();
       render();
