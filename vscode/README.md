@@ -1,6 +1,6 @@
 # mic for Claude Code
 
-Talk to Claude Code. Runs the `mic` voice daemon from inside VS Code. You say "Hey Claude, ...", the speech is transcribed
+Talk to Claude Code. Runs the `mic` voice daemon from inside VS Code. Turn the microphone on and speak: it is transcribed
 on your Mac with Whisper, typed into Claude Code and sent after a short pause.
 
 The extension runs the `mic` daemon from [github.com/krapie/mic](https://github.com/krapie/mic). On first
@@ -13,6 +13,7 @@ In Remote-SSH windows everything runs on your Mac. Nothing is installed on the s
 
 ## Features
 
+- No wake phrase needed. To leave the microphone on all day, set one in `mic.wakePhrase`, for example "Claude".
 - Status bar: waiting, hearing, transcribing, heard, sending countdown, muted.
 - Voice commands in English or Korean: switch Claude Code tabs, open a new session, switch windows.
 - Click the status bar item to mute, or to discard text before it is sent.

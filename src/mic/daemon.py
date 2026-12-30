@@ -474,7 +474,10 @@ class Daemon:
             blocksize=CHUNK_SAMPLES, device=resolve_device(a.device), callback=callback,
         )
         mode = "dry-run (no typing)" if self.dry_run else type(self.injector).__name__
-        log(f"ready. output={mode} wake={k.wake[:2]} send={k.send[:2]} auto_send={k.auto_send_s}s (SIGUSR1 / `mic toggle` mutes)")
+        if a.start_muted and not k.wake_required:
+            self.muted.set()
+            self._unmuted.clear()
+        log(f"ready. output={mode} wake={k.wake[:2] if k.wake_required else 'off'} send={k.send[:2]} auto_send={k.auto_send_s}s (SIGUSR1 / `mic toggle` mutes)")
         if self.injector and type(self.injector).__name__ == "PasteInjector":
             from .injector import accessibility_trusted
 
@@ -487,9 +490,12 @@ class Daemon:
         if device:
             log(f"microphone: {device}")
         watch = InputWatch()
-        stream.start()
+        if self.muted.is_set():
+            log("🔇 the microphone is off until you turn it on (no wake phrase is set)")
+        else:
+            stream.start()
         watch.reset(time.time())
-        self.emit("ready", muted=False, wake=k.wake[:1], send=k.send[:1], auto_send_s=k.auto_send_s, device=device)
+        self.emit("ready", muted=self.muted.is_set(), wake=k.wake[:1] if k.wake_required else [], send=k.send[:1], auto_send_s=k.auto_send_s, device=device)
         speech_start = 0.0
 
         def check_input(change: tuple[bool, str] | None) -> None:

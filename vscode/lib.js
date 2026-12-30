@@ -26,7 +26,7 @@ function attention(s) {
   if (s.approval) {
     return {
       text: '$(bell) approval needed',
-      tooltip: 'Claude Code is asking for permission. Say "Hey Claude, approve" (or "always allow", "deny").',
+      tooltip: 'Claude Code is asking for permission. Say "' + (s.wake ? `${s.wake}, ` : '') + 'approve" (or "always allow", "deny").',
       warn: true,
     };
   }
@@ -109,7 +109,11 @@ function statusFor(s) {
   if (a) return a;
   const n = notice(s);
   if (n) return n;
-  return { text: '$(mic) mic', tooltip: 'Listening for "Hey Claude". Click to mute.', warn: false };
+  return {
+    text: '$(mic) mic',
+    tooltip: `${s.wake ? `Listening for "${s.wake}".` : 'Everything you say is typed.'} Click to mute.`,
+    warn: false,
+  };
 }
 
 /** "12 s ago", "3 min ago", "2 h ago". */

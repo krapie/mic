@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- No wake phrase by default: turn the microphone on and speak. It now starts off. To keep "Hey Claude", set
+  `mic.wakePhrase`.
+
 ## 0.6.1
 
 - Status bar: `mic: only silence`, `mic: no input` and `mic: ignored` (VS Code was not focused).

@@ -33,6 +33,7 @@ def pcm(seconds=1.0, level=0.2):
 
 def service(tmp_path, token="", **cfg_kw):
     cfg = Config()
+    cfg.keywords.wake_required = True
     cfg.keywords.auto_send_adaptive = False
     for k, v in cfg_kw.items():
         setattr(cfg.keywords, k, v)

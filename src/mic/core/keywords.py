@@ -225,8 +225,12 @@ class Dictation:
                 return []  # ignored: not addressed to us
             self.active = True
             actions.append(Action("wake"))
-        elif matched and not self.cfg.wake_required:
-            pass  # wake phrase is optional in always-on mode; still stripped
+        elif not self.cfg.wake_required:
+            # The wake phrase is optional here. Still leave it out when it addresses us, but keep a single word
+            # that belongs to the sentence: "Claude, open it" against "Claude Code is slow".
+            first = pairs[0][0]
+            if matched and rest and len(pairs) - len(rest) == 1 and not first.endswith((",", ".", "!", "?", "야")):
+                rest = pairs
         elif matched:
             actions.append(Action("wake"))
         else:

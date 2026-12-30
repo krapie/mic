@@ -35,7 +35,7 @@ about 3 seconds changes little, because transcription (about 1.5 seconds) plus t
 
 - "send" is an ordinary word. If you end a real sentence with it ("please resend", "go ahead and send"),
   it submits. Use `send_mode = "own_utterance"` and say "send" alone after a pause if that bites you.
-- The bare word "Claude" does not wake it; only "hey claude" and its listed variants do.
+- With a wake phrase, only the ones listed in `keywords.wake` count. A bare "claude" there also catches sentences that begin with "Claude Code".
 - Clearing uses Ctrl+U, which removes the current line. Multi-line prompts are not fully cleared.
 - Each utterance is transcribed after you pause, so text appears about 1 to 2 seconds after you stop talking.
-- An always-on microphone picks up other people in the room. Say "Hey Claude, mute" or run `mic toggle` when you need privacy.
+- Without a wake phrase, everything said in the room while the microphone is on is typed and sent. Set one if people talk around you. Say "mute" or run `mic toggle` when you need privacy.

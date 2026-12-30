@@ -25,7 +25,7 @@ letters, digits and `_ . -` are removed.
   `previous_session`, `new_session`, `next_window`, `next_mode`. Omit the field to allow everything.
 - `vocab`: up to 60 words that help the recognizer (project names, titles). Words only, they go into the Whisper prompt.
 
-Reply: `{ "protocol": 1, "session": "my-laptop", "auto_send_s": 3.0, "wake_required": true, "wake": ["hey claude"] }`
+Reply: `{ "protocol": 1, "session": "my-laptop", "auto_send_s": 3.0, "wake_required": false, "wake": ["hey claude"] }`
 
 ## Utterance
 

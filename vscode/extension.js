@@ -27,7 +27,7 @@ const ALREADY_RUNNING = 75; // daemon exit code: another daemon holds the lock
 const state = { running: false, ready: false, muted: false, soft: false, other: false, pendingUntil: null };
 // Shown in the tooltip and shared with the other windows: which microphone, whether audio arrives, when
 // speech was last heard or ignored (spoken while VS Code was not focused), the auto-send wait.
-const SHARED_FIELDS = ['muted', 'soft', 'device', 'input', 'heardAt', 'ignoredAt', 'autoSend', 'startedAt', 'owner'];
+const SHARED_FIELDS = ['muted', 'soft', 'device', 'input', 'heardAt', 'ignoredAt', 'autoSend', 'startedAt', 'owner', 'wake'];
 const IGNORED_SHOWN_MS = 8000;
 let ignoredTimer = null;
 let phaseAt = 0;
@@ -292,6 +292,7 @@ function handleEvent(ev) {
       state.other = false;
       state.muted = !!ev.muted;
       state.device = ev.device || '';
+      state.wake = (ev.wake && ev.wake[0]) || '';
       state.autoSend = ev.auto_send_s;
       state.startedAt = Date.now();
       state.input = { ok: true, reason: '' };
@@ -488,6 +489,9 @@ function start() {
     ...process.env,
     PATH: ['/opt/homebrew/bin', path.join(HOME, '.local/bin'), '/usr/local/bin', process.env.PATH || ''].join(':'),
   };
+  // Not an argument: the daemon folder is not updated with the extension, and an older one would refuse it.
+  const wake = (cfg().get('wakePhrase') || '').trim();
+  if (wake) env.MIC_WAKE = wake;
   output.appendLine(`$ ${findUv()} ${args.join(' ')}`);
   child = spawn(findUv(), args, { cwd: projectPathResolved, env, stdio: ['pipe', 'pipe', 'pipe'] });
   state.running = true;

@@ -4,6 +4,9 @@ Notable changes to the daemon and the VS Code extension. Versions follow the ext
 
 ## Unreleased
 
+- Changed: no wake phrase by default. Turn the microphone on and speak; everything is typed. The microphone now starts
+  off (`audio.start_muted`). To keep "Hey Claude", set `mic.wakePhrase` in the VS Code settings, or
+  `wake_required = true` in `config.toml`. `mic serve` uses the same default.
 - Fixed: a long sentence without the wake phrase was thrown away when speaking and transcribing it took longer than
   `active_timeout_s` or `conversation_s`. The time now runs until you start speaking.
 - The log says why speech was ignored (`🚫 ignored: ...`): too quiet, nothing recognised, no wake phrase, not focused.

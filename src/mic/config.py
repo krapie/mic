@@ -24,6 +24,9 @@ class AudioConfig:
     preroll_ms: int = 300  # audio kept from before speech was detected
     max_utterance_s: float = 30.0
     min_rms: float = 0.004  # utterances quieter than this are never transcribed
+    # Without a wake phrase the daemon starts with the microphone off, so nothing in the room is typed
+    # before you turn it on. False: listen right away. No effect when keywords.wake_required is true.
+    start_muted: bool = True
 
 
 @dataclass
@@ -58,8 +61,8 @@ class SttConfig:
 
 @dataclass
 class KeywordConfig:
-    # IDLE only reacts to utterances that start with a wake phrase when wake_required.
-    wake_required: bool = True
+    # False: everything said while the microphone is on is typed. True: only after a wake phrase.
+    wake_required: bool = False
     wake: list[str] = field(
         default_factory=lambda: ["hey claude", "hey cloud", "hey clod", "hay claude", "hey claud"]
     )
@@ -176,6 +179,18 @@ def _apply(section_obj, values: dict, section: str) -> None:
             print(f"[config] unknown key ignored: [{section}] {key}", file=sys.stderr)
             continue
         setattr(section_obj, key, val)
+
+
+def require_wake(cfg: Config, phrases: str) -> None:
+    """Turn the wake phrase on. phrases: one, or several separated by commas. If the first is already in
+    keywords.wake, that whole list stays, with its other spellings."""
+    wanted = [p.strip().lower() for p in phrases.split(",") if p.strip()]
+    if not wanted:
+        return
+    k = cfg.keywords
+    k.wake_required = True
+    known = [w.lower() for w in k.wake]
+    k.wake = [*wanted, *(w for w in k.wake if w.lower() not in wanted)] if wanted[0] in known else wanted
 
 
 def load_config(path: str | Path | None = None) -> Config:

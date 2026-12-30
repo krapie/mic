@@ -22,7 +22,7 @@ Runs the `mic` voice daemon from inside VS Code, so you do not need a Terminal w
 
 ## Voice commands for the editor
 
-Say them alone after "Hey Claude" (inside a longer sentence they are typed as text). "please" and
+Say them alone, after the wake phrase if you set one (inside a longer sentence they are typed as text). "please" and
 Korean endings such as "으로 가 줘" are accepted.
 
 | You say | What happens |
@@ -39,7 +39,7 @@ Text that has not been sent yet stays in the old session's input and is not subm
 
 ## Approve and deny by voice
 
-When Claude Code asks for permission, say "Hey Claude, approve" ("허용"), "always allow" ("항상 허용") or
+When Claude Code asks for permission, say "approve" ("허용"), "always allow" ("항상 허용") or
 "deny" ("거부"). mic presses `1`, `2` or Esc for you. These words only act while a permission prompt is
 open: otherwise nothing is pressed and the log says so, so a stray "1" never lands in your chat.
 
@@ -80,7 +80,7 @@ Bind keys in Keyboard Shortcuts, for example:
 { "key": "ctrl+alt+m", "command": "mic.toggleMute" }
 ```
 
-You can also say "Hey Claude, mic off". Turning it back on is done from the status bar, a command or
+You can also say "mic off". Turning it back on is done from the status bar, a command or
 a key, because a hard-muted microphone cannot hear you. Set `mute_mode = "soft"` in the daemon's
 `config.toml` if you want to say "Hey Claude, mic on" instead (the mic stays open but ignores
 everything else and logs nothing).

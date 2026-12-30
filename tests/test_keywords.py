@@ -1,7 +1,11 @@
+from functools import partial
+
 import pytest
 
-from mic.config import KeywordConfig
+from mic.config import Config, KeywordConfig, require_wake
 from mic.core.keywords import Dictation
+
+WakeConfig = partial(KeywordConfig, wake_required=True)
 
 
 def run(d, *lines, start=1.0):
@@ -12,54 +16,54 @@ def run(d, *lines, start=1.0):
 
 
 def test_ignored_without_wake():
-    d = Dictation(KeywordConfig())
+    d = Dictation(WakeConfig())
     assert run(d, "그냥 혼잣말이에요", "fix the bug and send") == [[], []]
 
 
 def test_wake_type_then_send():
-    d = Dictation(KeywordConfig())
+    d = Dictation(WakeConfig())
     out = run(d, "Hey Claude, 로그인 버그 고쳐줘", "테스트도 추가해줘. Send.")
     assert out[0] == [("wake",), ("type", "로그인 버그 고쳐줘")]
     assert out[1] == [("type", " 테스트도 추가해줘."), ("submit",)]
 
 
 def test_wake_and_send_in_one_utterance():
-    d = Dictation(KeywordConfig())
+    d = Dictation(WakeConfig())
     out = run(d, "Hey Claude, fix the failing test. Send it")
     assert out == [[("wake",), ("type", "fix the failing test."), ("submit",)]]
 
 
 def test_wake_variants_and_punctuation():
     for heard in ("Hey, Claude. run the tests", "hey claude run the tests", "Hey Cloud, run the tests"):
-        d = Dictation(KeywordConfig())
+        d = Dictation(WakeConfig())
         assert run(d, heard)[0] == [("wake",), ("type", "run the tests")], heard
 
 
 def test_korean_speech_after_english_wake():
-    d = Dictation(KeywordConfig())
+    d = Dictation(WakeConfig())
     assert run(d, "Hey Claude, 이 함수 이름을 바꿔줘 send") == [
         [("wake",), ("type", "이 함수 이름을 바꿔줘"), ("submit",)]
     ]
 
 
 def test_bare_claude_does_not_wake():
-    d = Dictation(KeywordConfig())
+    d = Dictation(WakeConfig())
     assert run(d, "Claude fix the bug", "클로드 버그 고쳐줘") == [[], []]
 
 
 def test_returns_to_idle_after_send():
-    d = Dictation(KeywordConfig(conversation_s=0))
+    d = Dictation(WakeConfig(conversation_s=0))
     run(d, "Hey Claude, hello send")
     assert run(d, "아무 말이나") == [[]]
 
 
 def test_send_with_empty_buffer_does_nothing():
-    d = Dictation(KeywordConfig())
+    d = Dictation(WakeConfig())
     assert run(d, "Hey Claude, send") == [[("wake",)]]
 
 
 def test_cancel_only_when_whole_utterance():
-    d = Dictation(KeywordConfig())
+    d = Dictation(WakeConfig())
     out = run(d, "Hey Claude, cancel the old job and rerun it", "cancel")
     assert out[0] == [("wake",), ("type", "cancel the old job and rerun it")]
     assert out[1] == [("clear",)]
@@ -68,35 +72,35 @@ def test_cancel_only_when_whole_utterance():
 
 
 def test_mute_only_when_whole_utterance():
-    d = Dictation(KeywordConfig())
+    d = Dictation(WakeConfig())
     out = run(d, "Hey Claude, mute", "Hey Claude, mute notifications in the app")
     assert out[0] == [("wake",), ("mute",)]
     assert out[1][-1] == ("type", "mute notifications in the app")
 
 
 def test_send_word_mid_sentence_is_not_a_send():
-    d = Dictation(KeywordConfig())
+    d = Dictation(WakeConfig())
     out = run(d, "Hey Claude, send the email to the team")
     assert ("submit",) not in out[0]
     assert out[0][-1] == ("type", "send the email to the team")
 
 
 def test_own_utterance_mode():
-    d = Dictation(KeywordConfig(send_mode="own_utterance"))
+    d = Dictation(WakeConfig(send_mode="own_utterance"))
     out = run(d, "Hey Claude, please resend", "send")
     assert ("submit",) not in out[0]
     assert out[1] == [("submit",)]
 
 
 def test_active_timeout_returns_to_idle():
-    d = Dictation(KeywordConfig(active_timeout_s=10))
+    d = Dictation(WakeConfig(active_timeout_s=10))
     d.feed("Hey Claude, 안녕", now=1.0)
     assert d.feed("계속 말해요", now=5.0)[0].kind == "type"
     assert d.feed("너무 늦은 말", now=100.0) == []
 
 
 def test_timeout_counts_from_when_the_speech_began():
-    d = Dictation(KeywordConfig(active_timeout_s=20))
+    d = Dictation(WakeConfig(active_timeout_s=20))
     d.commands_enabled = True
     d.feed("Hey Claude, 새 세션", now=4.0)
     # 17 s of speech that began 2 s later and was transcribed 21 s after the command
@@ -107,7 +111,7 @@ def test_timeout_counts_from_when_the_speech_began():
 
 
 def test_always_on_mode_types_everything():
-    d = Dictation(KeywordConfig(wake_required=False))
+    d = Dictation(WakeConfig(wake_required=False))
     out = run(d, "버그 고쳐줘", "send")
     assert out[0] == [("type", "버그 고쳐줘")]
     assert out[1] == [("submit",)]
@@ -116,12 +120,12 @@ def test_always_on_mode_types_everything():
 
 
 def test_punctuation_only_utterance_ignored():
-    d = Dictation(KeywordConfig(wake_required=False))
+    d = Dictation(WakeConfig(wake_required=False))
     assert d.feed("...", now=1.0) == []
 
 
 def test_auto_send_after_pause():
-    d = Dictation(KeywordConfig(auto_send_s=3.0, conversation_s=0))
+    d = Dictation(WakeConfig(auto_send_s=3.0, conversation_s=0))
     d.feed("Hey Claude, fix the bug", now=10.0)
     assert d.tick(12.0) == []  # still inside the window
     acts = d.tick(13.1)
@@ -131,7 +135,7 @@ def test_auto_send_after_pause():
 
 
 def test_continued_speech_postpones_auto_send():
-    d = Dictation(KeywordConfig(auto_send_s=3.0))
+    d = Dictation(WakeConfig(auto_send_s=3.0))
     d.feed("Hey Claude, fix the bug", now=10.0)
     d.feed("and add a test", now=12.5)
     assert d.tick(14.0) == []
@@ -139,27 +143,27 @@ def test_continued_speech_postpones_auto_send():
 
 
 def test_cancel_discards_and_prevents_auto_send():
-    d = Dictation(KeywordConfig(auto_send_s=3.0))
+    d = Dictation(WakeConfig(auto_send_s=3.0))
     d.feed("Hey Claude, delete everything", now=10.0)
     assert [a.kind for a in d.feed("discard that", now=11.5)] == ["clear"]
     assert d.tick(30.0) == []
 
 
 def test_auto_send_disabled():
-    d = Dictation(KeywordConfig(auto_send_s=0))
+    d = Dictation(WakeConfig(auto_send_s=0))
     d.feed("Hey Claude, fix the bug", now=10.0)
     assert d.tick(100.0) == []
 
 
 def test_never_mind_variants_clear():
     for phrase in ("never mind", "nevermind", "discard", "delete that"):
-        d = Dictation(KeywordConfig())
+        d = Dictation(WakeConfig())
         d.feed("Hey Claude, something", now=1.0)
         assert [a.kind for a in d.feed(phrase, now=2.0)] == ["clear"], phrase
 
 
 def test_soft_mute_only_hears_wake_plus_unmute():
-    d = Dictation(KeywordConfig(mute_mode="soft"))
+    d = Dictation(WakeConfig(mute_mode="soft"))
     out = run(d, "Hey Claude, mic off")
     assert out == [[("wake",), ("mute", "soft")]]
     assert run(d, "Hey Claude, fix the bug send", "random talk", "mic on") == [[], [], []]
@@ -168,24 +172,24 @@ def test_soft_mute_only_hears_wake_plus_unmute():
 
 
 def test_hard_mute_default_has_no_soft_state():
-    d = Dictation(KeywordConfig())
+    d = Dictation(WakeConfig())
     assert run(d, "Hey Claude, mic off") == [[("wake",), ("mute",)]]
     assert d.soft_muted is False
 
 
 def test_mic_off_aliases_mute():
     for phrase in ("mic off", "stop listening", "mute"):
-        d = Dictation(KeywordConfig())
+        d = Dictation(WakeConfig())
         assert [a.kind for a in d.feed("Hey Claude, " + phrase, now=1.0)][-1] == "mute", phrase
 
 
 def test_editor_commands_need_a_controller():
-    d = Dictation(KeywordConfig())
+    d = Dictation(WakeConfig())
     assert run(d, "Hey Claude, next session")[0][-1] == ("type", "next session")
 
 
 def test_editor_commands_whole_utterance_only_and_drop_pending():
-    d = Dictation(KeywordConfig())
+    d = Dictation(WakeConfig())
     d.commands_enabled = True
     out = run(d, "Hey Claude, add a next session button", "previous session")
     assert out[0][-1] == ("type", "add a next session button")
@@ -197,7 +201,7 @@ def test_editor_commands_whole_utterance_only_and_drop_pending():
 
 
 def test_editor_commands_allow_please():
-    d = Dictation(KeywordConfig())
+    d = Dictation(WakeConfig())
     d.commands_enabled = True
     for said in ("previous session please", "Please, previous session."):
         d.reset()
@@ -205,7 +209,7 @@ def test_editor_commands_allow_please():
 
 
 def test_korean_editor_commands():
-    d = Dictation(KeywordConfig())
+    d = Dictation(WakeConfig())
     d.commands_enabled = True
     for said, name in (
         ("이전 세션", "previous_session"), ("이전세션으로 가줘.", "previous_session"),
@@ -220,11 +224,11 @@ def test_korean_editor_commands():
 
 def test_stop_interrupts_and_drops_pending_send():
     for said in ("stop", "Stop it.", "interrupt", "멈춰", "멈춰 줘", "그만해"):
-        d = Dictation(KeywordConfig())
+        d = Dictation(WakeConfig())
         out = run(d, "Hey Claude, add a button", said)
         assert out[1] == [("interrupt",)], said
         assert d.tick(100.0) == []
-    d = Dictation(KeywordConfig())
+    d = Dictation(WakeConfig())
     assert run(d, "Hey Claude, stop the server after the tests")[0][-1][0] == "type"
     d.reset()
     assert run(d, "stop") == [[]]  # without the wake phrase it is just talk
@@ -232,13 +236,13 @@ def test_stop_interrupts_and_drops_pending_send():
 
 def test_korean_mute_phrases():
     for said in ("음소거", "음소거 해줘", "마이크 꺼 줘", "마이크꺼"):
-        assert run(Dictation(KeywordConfig()), "Hey Claude, " + said)[0][-1][0] == "mute", said
-    d = Dictation(KeywordConfig(mute_mode="soft"))
+        assert run(Dictation(WakeConfig()), "Hey Claude, " + said)[0][-1][0] == "mute", said
+    d = Dictation(WakeConfig(mute_mode="soft"))
     assert run(d, "Hey Claude, 마이크 꺼", "Hey Claude, 마이크 켜줘")[1] == [("unmute",)]
 
 
 def test_auto_send_wait_runs_from_the_end_of_speech():
-    d = Dictation(KeywordConfig(auto_send_s=3.0, auto_send_min_visible_s=0.8))
+    d = Dictation(WakeConfig(auto_send_s=3.0, auto_send_min_visible_s=0.8))
     # Spoken until t=100, transcription done at t=102.8: the wait (t=103.0) has nearly passed, but the
     # text must stay visible until t=103.6.
     d.feed("Hey Claude, hello", now=102.8, spoke_at=100.0)
@@ -248,7 +252,7 @@ def test_auto_send_wait_runs_from_the_end_of_speech():
 
 
 def test_a_longer_wait_than_the_visible_time_is_measured_from_speech_end():
-    d = Dictation(KeywordConfig(auto_send_s=5.0, auto_send_min_visible_s=0.8))
+    d = Dictation(WakeConfig(auto_send_s=5.0, auto_send_min_visible_s=0.8))
     d.feed("Hey Claude, hello", now=102.8, spoke_at=100.0)
     assert d.send_in(102.8) == pytest.approx(2.2)  # not 5.0 after the text appeared
     assert d.tick(104.9) == []
@@ -256,7 +260,7 @@ def test_a_longer_wait_than_the_visible_time_is_measured_from_speech_end():
 
 
 def test_text_stays_visible_even_when_transcription_is_slow():
-    d = Dictation(KeywordConfig(auto_send_s=3.0, auto_send_min_visible_s=0.8))
+    d = Dictation(WakeConfig(auto_send_s=3.0, auto_send_min_visible_s=0.8))
     d.feed("Hey Claude, hello", now=108.0, spoke_at=100.0)  # 8 s to transcribe
     assert d.send_in(108.0) == pytest.approx(0.8)
     assert d.tick(108.7) == []
@@ -264,47 +268,47 @@ def test_text_stays_visible_even_when_transcription_is_slow():
 
 
 def test_korean_send_phrase_only_counts_alone():
-    d = Dictation(KeywordConfig())
+    d = Dictation(WakeConfig())
     out = run(d, "Hey Claude, 메일 초안 작성해줘", "보내줘")
     assert out[1] == [("submit",)]
-    d = Dictation(KeywordConfig())
+    d = Dictation(WakeConfig())
     assert run(d, "Hey Claude, 이 메일 보내줘")[0][-1] == ("type", "이 메일 보내줘")
-    d = Dictation(KeywordConfig())
+    d = Dictation(WakeConfig())
     assert run(d, "Hey Claude, 보내줘") == [[("wake",)]]  # nothing waiting, so nothing is sent
 
 
 # -- faster thinking-to-Claude features --------------------------------------------------------
 def editor(**kw):
-    d = Dictation(KeywordConfig(**kw))
+    d = Dictation(WakeConfig(**kw))
     d.commands_enabled = True
     return d
 
 
 def test_request_ending_is_sent_sooner():
-    d = Dictation(KeywordConfig(auto_send_s=3.0))
+    d = Dictation(WakeConfig(auto_send_s=3.0))
     d.feed("Hey Claude, 테스트 돌려줘", now=10.0, spoke_at=9.0)
     assert d.tick(10.7) == []  # the text stays visible for 0.8s first
     assert [a.kind for a in d.tick(10.9)] == ["submit"]
 
 
 def test_plain_sentence_keeps_the_long_wait():
-    d = Dictation(KeywordConfig(auto_send_s=3.0))
+    d = Dictation(WakeConfig(auto_send_s=3.0))
     d.feed("Hey Claude, the build is red", now=10.0, spoke_at=9.0)
     assert d.tick(11.0) == []
     assert [a.kind for a in d.tick(12.1)] == ["submit"]
 
 
 def test_please_cue_and_cue_off():
-    d = Dictation(KeywordConfig(auto_send_s=3.0))
+    d = Dictation(WakeConfig(auto_send_s=3.0))
     d.feed("Hey Claude, run the tests please", now=10.0, spoke_at=9.0)
     assert d.send_in(10.0) == pytest.approx(0.8)
-    d = Dictation(KeywordConfig(auto_send_s=3.0, auto_send_cue_s=0))
+    d = Dictation(WakeConfig(auto_send_s=3.0, auto_send_cue_s=0))
     d.feed("Hey Claude, run the tests please", now=10.0, spoke_at=9.0)
     assert d.send_in(10.0) == pytest.approx(2.0)
 
 
 def test_conversation_continues_without_wake_phrase():
-    d = Dictation(KeywordConfig(conversation_s=30))
+    d = Dictation(WakeConfig(conversation_s=30))
     d.feed("Hey Claude, fix the bug", now=10.0)
     d.tick(14.0)  # auto send
     assert [a.kind for a in d.feed("and now the tests", now=20.0)] == ["type"]
@@ -312,14 +316,14 @@ def test_conversation_continues_without_wake_phrase():
 
 
 def test_wake_phrase_still_works_after_conversation_ends():
-    d = Dictation(KeywordConfig(conversation_s=30))
+    d = Dictation(WakeConfig(conversation_s=30))
     d.feed("Hey Claude, hi send", now=10.0)
     assert d.feed("hello", now=100.0) == []
     assert [a.kind for a in d.feed("Hey Claude, hello", now=101.0)] == ["wake", "type"]
 
 
 def test_undo_removes_last_sentence_only():
-    d = Dictation(KeywordConfig())
+    d = Dictation(WakeConfig())
     d.feed("Hey Claude, first part", now=1.0)
     d.feed("second part", now=2.0)
     acts = d.feed("undo that", now=3.0)
@@ -351,7 +355,7 @@ def test_approval_phrases_only_in_editor_mode_and_whole_utterance():
     assert [(a.kind, a.text) for a in d.feed("항상 허용", now=2.0)] == [("approval", "always")]
     assert [(a.kind, a.text) for a in d.feed("deny", now=3.0)] == [("approval", "deny")]
     assert d.feed("allow the build to run first", now=4.0)[0].kind == "type"
-    plain = Dictation(KeywordConfig())
+    plain = Dictation(WakeConfig())
     assert [a.kind for a in plain.feed("Hey Claude, approve", now=1.0)] == ["wake", "type"]
 
 
@@ -400,3 +404,39 @@ def test_phrases_the_client_cannot_do_are_typed_as_text():
     assert d.feed("new session", now=4.0)[-1].kind == "command"
     assert d.feed("approve", now=5.0)[-1].kind == "approval"
     assert d.feed("no wait use the other one", now=6.0)[-1].kind == "type"
+
+
+@pytest.mark.parametrize("said, typed", [
+    ("이 함수 고쳐줘", "이 함수 고쳐줘"), ("Hey Claude, 이 함수 고쳐줘", "이 함수 고쳐줘"),
+    ("Claude, 이 함수 고쳐줘", "이 함수 고쳐줘"), ("클로드야 이 함수 고쳐줘", "이 함수 고쳐줘"),
+    ("Claude Code 설정 열어줘", "Claude Code 설정 열어줘"),
+])
+def test_no_wake_phrase_by_default(said, typed):
+    d = Dictation(KeywordConfig(wake=["hey claude", "claude", "클로드"]))
+    assert [a.text for a in d.feed(said, now=1.0) if a.kind == "type"] == [typed]
+    d.tick(100.0)
+    assert [a.kind for a in d.feed("한참 뒤의 말", now=9999.0)] == ["type"]
+
+
+def test_require_wake():
+    cfg = Config()
+    require_wake(cfg, " ")
+    assert not cfg.keywords.wake_required
+    require_wake(cfg, "Hey Claude")
+    assert cfg.keywords.wake_required and "hey cloud" in cfg.keywords.wake  # keeps its other spellings
+    require_wake(cfg, "Jarvis, 자비스")
+    assert cfg.keywords.wake == ["jarvis", "자비스"]
+
+
+def test_wake_phrase_from_the_extension(monkeypatch):
+    import mic.daemon as dm
+    from mic import cli
+
+    seen = []
+    monkeypatch.setattr(dm, "Daemon", lambda cfg, **k: seen.append(cfg.keywords) or type("D", (), {"run": lambda s: 0})())
+    monkeypatch.setattr(cli, "load_config", lambda path: Config())
+    monkeypatch.setenv("MIC_WAKE", "Claude")
+    cli.main(["run"])
+    monkeypatch.delenv("MIC_WAKE")
+    cli.main(["run"])
+    assert [k.wake_required for k in seen] == [True, False] and seen[0].wake == ["claude"]

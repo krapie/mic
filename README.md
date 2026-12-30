@@ -6,7 +6,7 @@
 
 *[한국어 가이드](./README.ko.md)*
 
-Always-on local voice dictation for Claude Code. It listens to your microphone, transcribes
+Local voice dictation for Claude Code. Turn the microphone on and speak: it transcribes
 speech on your Mac with Whisper, and types it into Claude Code. A spoken keyword presses Enter.
 You can dictate in Korean and English in the same session. The keywords are English.
 
@@ -34,14 +34,18 @@ Code when macOS asks. To run it from a terminal instead, see [docs/setup.md](doc
 
 | You say | What happens |
 |---|---|
-| "Hey Claude, ..." | Types what follows into Claude Code, and sends it after a pause |
+| Anything | Types it into Claude Code, and sends it after a pause |
 | "send" | Sends right away |
-| "Hey Claude, cancel" | Clears the input |
-| "Hey Claude, stop" / "멈춰" | Interrupts Claude Code (Esc) |
-| "Hey Claude, mic off" / "음소거" | Turns the microphone off |
-| "Hey Claude, next session" / "이전 세션" | Switches Claude Code tabs (VS Code) |
-| "Hey Claude, new session" / "새 세션" | Opens a new session (VS Code) |
-| "Hey Claude, next window" / "다음 창" | Switches VS Code windows |
+| "cancel" | Clears the input |
+| "stop" / "멈춰" | Interrupts Claude Code (Esc) |
+| "mic off" / "음소거" | Turns the microphone off |
+| "next session" / "이전 세션" | Switches Claude Code tabs (VS Code) |
+| "new session" / "새 세션" | Opens a new session (VS Code) |
+| "next window" / "다음 창" | Switches VS Code windows |
+
+The microphone starts off: click `mic muted` in the status bar to turn it on. While it is on, everything you say is
+typed. To leave it on all day, set a wake phrase such as "Claude" in the VS Code setting `mic.wakePhrase`; then only
+speech that starts with it counts.
 
 ## Documentation
 

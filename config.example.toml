@@ -10,6 +10,7 @@ min_speech_ms = 300    # shorter blips are ignored
 preroll_ms = 300
 max_utterance_s = 30
 min_rms = 0.004        # quieter audio is never transcribed (see `mic calibrate`)
+start_muted = true     # without a wake phrase, start with the microphone off until you turn it on
 
 [stt]
 # "auto": MLX on an Apple Silicon Mac, faster-whisper everywhere else.
@@ -38,7 +39,7 @@ workspace_vocab_limit = 30
 initial_prompt = "Hey Claude, send, Claude Code, VS Code, git, repo, README, docs 폴더, CI, pytest, TypeScript, 커밋, 푸시, 릴리스, 세션, 리팩터링"
 
 [keywords]
-wake_required = true   # false = always-on: every utterance is typed, no wake phrase needed
+wake_required = false  # false: everything said while the microphone is on is typed. true: only after a wake phrase
 wake = ["hey claude", "hey cloud", "hey clod", "hay claude", "hey claud"]
 send = ["send", "send it"]   # end of utterance: press Enter
 send_alone = ["보내줘", "전송해줘"]   # whole utterance only: press Enter

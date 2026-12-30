@@ -1,7 +1,7 @@
 {
   "name": "mic-voice",
   "displayName": "mic for Claude Code",
-  "description": "Talk to Claude Code. Local, always-on voice dictation: say \"Hey Claude\", it types and sends. English and Korean.",
+  "description": "Talk to Claude Code. Local voice dictation: turn the microphone on and speak, it types and sends. Optional wake phrase. English and Korean.",
   "version": "0.6.1",
   "publisher": "krapie",
   "license": "MIT",
@@ -107,6 +107,11 @@
           "default": "",
           "description": "Optional config.toml for the daemon. Empty = config.toml in the project folder."
         },
+        "mic.wakePhrase": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Only listen after this phrase, for example `Claude` or `Hey Claude` (other spellings: separate with commas). Empty = no wake phrase: everything you say while the microphone is on is typed, and the microphone starts off. `config.toml` can set this too (`wake_required`). Restart mic to apply."
+        },
         "mic.autoStart": {
           "type": "boolean",
           "default": true,
@@ -158,7 +163,7 @@
           },
           {
             "id": "mic.step.talk",
-            "title": "Say \"Hey Claude\"",
+            "title": "Turn the microphone on and speak",
             "description": "Speak, and your words appear in Claude Code.",
             "media": {
               "markdown": "media/walkthrough/talk.md"

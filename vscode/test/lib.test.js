@@ -186,3 +186,8 @@ test('only a microphone problem is red; muted, hearing and waiting stay yellow',
     assert.ok(st.warn && !st.error, st.text);
   }
 });
+
+test('the tooltip says whether a wake phrase is needed', () => {
+  assert.match(statusFor({ running: true, ready: true, wake: 'claude' }).tooltip, /Listening for "claude"/);
+  assert.match(statusFor({ running: true, ready: true, wake: '' }).tooltip, /Everything you say/);
+});

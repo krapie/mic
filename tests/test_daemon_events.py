@@ -8,6 +8,7 @@ from mic.daemon import EVENT_PREFIX, Daemon
 
 def make(monkeypatch, capsys=None):
     cfg = Config()
+    cfg.keywords.wake_required = True
     cfg.output.pre_inject_s = 0
     return Daemon(cfg, dry_run=True, events=True)
 
@@ -320,7 +321,9 @@ def test_replacements_apply_to_transcripts(monkeypatch):
 
 
 def test_unfocused_speech_is_reported_as_ignored(capsys):
-    d = Daemon(Config(), dry_run=True, events=True)
+    cfg = Config()
+    cfg.keywords.wake_required = True
+    d = Daemon(cfg, dry_run=True, events=True)
     d.handle_control("window 0")
     assert d._process(b"\x00\x01" * 1600) is False
     assert {"event": "ignored", "reason": "unfocused"} in events(capsys.readouterr().out)

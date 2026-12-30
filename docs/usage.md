@@ -2,7 +2,18 @@
 
 ## How you talk to it
 
-With the defaults (`wake_required = true`):
+Turn the microphone on (click `mic muted` in the VS Code status bar, or run `mic toggle`) and speak. Everything you
+say is typed and, after a pause, sent. The microphone starts off (`audio.start_muted`).
+
+## Wake phrase (optional)
+
+To leave the microphone on all day, set a wake phrase: `mic.wakePhrase` in the VS Code settings (for example
+`Claude`), `mic run --wake "Claude"`, or `wake_required = true` in `config.toml`. Then only speech that starts with it
+counts, and the microphone is on from the start.
+
+## What you can say
+
+"Hey Claude" is only needed if you set it as the wake phrase; the rest works the same without it.
 
 | You say | What happens |
 |---|---|
@@ -23,11 +34,10 @@ The dictation keywords are English ("hey claude", "send" or "send it", "cancel",
 can be Korean, English, or both. Whisper's spelling of the wake phrase varies ("Hey Cloud", "Hey, Claude."),
 so the config lists a few variants. Punctuation is ignored when matching.
 
-Speech without the wake phrase is ignored. After a send you can keep talking without it for
+With a wake phrase, speech without it is ignored. After a send you can keep talking without it for
 `conversation_s` (30 seconds); each sentence you say extends that. After that, or after `active_timeout_s`
 (20 seconds) following the wake phrase, you need it again. What counts is when you start
-speaking, so a long sentence is fine. Set `conversation_s = 0` if background talk gets typed, or
-`wake_required = false` for fully always-on dictation.
+speaking, so a long sentence is fine. Set `conversation_s = 0` if background talk gets typed.
 
 Words Whisper keeps getting wrong can be fixed for good: `[stt.replacements]` in `config.toml`, for
 example `"clod code" = "Claude Code"`. In VS Code mic also adds the file and folder names of the focused
