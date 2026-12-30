@@ -2,8 +2,10 @@
 
 Notable changes to the daemon and the VS Code extension. Versions follow the extension's tags.
 
-## Unreleased
+## 0.7.0
 
+- The extension does not update the daemon by itself. To get these daemon changes, run `git -C ~/mic pull` (or in your
+  `mic.projectPath`) and restart mic.
 - Changed: no wake phrase by default. Turn the microphone on and speak; everything is typed. The microphone now starts
   off (`audio.start_muted`). To keep "Hey Claude", set `mic.wakePhrase` in the VS Code settings, or
   `wake_required = true` in `config.toml`. `mic serve` uses the same default.

@@ -2,7 +2,7 @@
   "name": "mic-voice",
   "displayName": "mic for Claude Code",
   "description": "Talk to Claude Code. Local voice dictation: turn the microphone on and speak, it types and sends. Optional wake phrase. English and Korean.",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "publisher": "krapie",
   "license": "MIT",
   "engines": {

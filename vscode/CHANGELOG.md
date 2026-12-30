@@ -1,7 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.7.0
 
+- Needs the new daemon: run `git -C ~/mic pull` (or in your `mic.projectPath`) and restart mic. Until then the wake
+  phrase stays "Hey Claude".
 - No wake phrase by default: turn the microphone on and speak. It now starts off. To keep "Hey Claude", set
   `mic.wakePhrase`.
 
